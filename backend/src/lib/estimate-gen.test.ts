@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // mutable object so individual tests can toggle DEEPSEEK_API_KEY.
 const mockEnv = vi.hoisted(() => ({
   DEEPSEEK_API_KEY: "sk-test" as string | undefined,
+  DEEPSEEK_MODEL: "deepseek-chat",
 }));
 vi.mock("../config/env", () => ({ env: mockEnv }));
 vi.mock("../config/logger", () => ({

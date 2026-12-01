@@ -14,11 +14,11 @@ import {
 } from './labor-pricing';
 import type { QualityTier } from './prompts/types';
 
-// DeepSeek is OpenAI-compatible. `deepseek-chat` is the V3 alias and supports
+// DeepSeek is OpenAI-compatible; the model (env.DEEPSEEK_MODEL) supports
 // JSON-mode output. No SDK needed — the request shape is a standard chat
 // completion over HTTPS, so we use native fetch to keep the dep surface small.
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
-const DEEPSEEK_MODEL = 'deepseek-chat';
+const DEEPSEEK_MODEL = env.DEEPSEEK_MODEL;
 
 /// Max attempts including the initial one — 3 tries covers the vast majority
 /// of DeepSeek transient 5xxs; TOTAL_BUDGET_MS bounds the caller's latency.

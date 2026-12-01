@@ -53,7 +53,7 @@ describe("Google reference framing", () => {
     expect(result?.base64Data).toBe("result");
     const request = mocks.generateContent.mock.calls[0][0];
     expect(request.model).toBe("gemini-nano-banana-2.1");
-    expect(request.config.imageConfig).toEqual({ imageSize: "2K" });
+    expect(request.config.imageConfig).toEqual({ imageSize: "1K" });
     expect(request.contents.parts[0].inlineData).toEqual({ data: source.base64Data, mimeType: source.mimeType });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -63,7 +63,7 @@ describe("Google reference framing", () => {
       await generatePreviewImage("Create a concept", { ...context, projectType });
       const request = mocks.generateContent.mock.calls[0][0];
       expect(request.model).toBe("gemini-nano-banana-2.1");
-      expect(request.config.imageConfig).toEqual({ imageSize: "2K", aspectRatio });
+      expect(request.config.imageConfig).toEqual({ imageSize: "1K", aspectRatio });
     },
   );
 
@@ -86,7 +86,7 @@ describe("Google reference framing", () => {
     const request = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(request.model).toBe("gemini");
     expect(request.task_type).toBe("nano-banana-2.1");
-    expect(request.input.resolution).toBe("2K");
+    expect(request.input.resolution).toBe("1K");
     expect(request.input.aspect_ratio).toBe("3:4");
     expect(request.input.image_urls).toEqual([sourceUrl]);
     expect(request.input.prompt).toContain("SAME photograph");
@@ -235,7 +235,7 @@ describe("PiAPI reference safety", () => {
     expect(request.task_type).toBe("nano-banana-2.1");
     expect(request.input.aspect_ratio).toBe("16:9");
     expect(request.input.output_format).toBe("png");
-    expect(request.input.resolution).toBe("2K");
+    expect(request.input.resolution).toBe("1K");
     expect(request.input).not.toHaveProperty("image_urls");
     expect(request.input).not.toHaveProperty("safety_level");
   });
@@ -252,7 +252,7 @@ describe("PiAPI reference safety", () => {
       const request = JSON.parse(fetchMock.mock.calls[index][1].body);
       expect(request.input.aspect_ratio).toBe("3:4");
       expect(request.input.image_urls).toEqual([sourceUrl]);
-      expect(request.input.resolution).toBe("2K");
+      expect(request.input.resolution).toBe("1K");
       expect(request.input.output_format).toBe("png");
       expect(request.input.prompt).toContain("SAME photograph");
       expect(request.input).not.toHaveProperty("safety_level");

@@ -18,7 +18,7 @@ import {
   RecurrenceFrequency,
 } from "./prompts/types";
 
-/** Upper bound for one Google image request (2K renders typically take 10-40s). */
+/** Upper bound for one Google image request (renders typically take 10-40s). */
 const GOOGLE_IMAGE_TIMEOUT_MS = 90_000;
 
 const NANO_BANANA_2_1_MODEL = "gemini-nano-banana-2.1";
@@ -266,7 +266,7 @@ async function generatePreviewImageGoogle(
         projectType: context.projectType,
         qualityTier: context.qualityTier,
         aspectRatio,
-        imageSize: "2K",
+        imageSize: "1K",
         hasReferencePhoto: !!referencePhoto,
         mode: referencePhoto ? "edit" : "text-to-image",
         temperature,
@@ -316,7 +316,7 @@ async function generatePreviewImageGoogle(
         ],
         imageConfig: {
           ...(aspectRatio ? { aspectRatio } : {}),
-          imageSize: "2K",
+          imageSize: "1K",
         },
       },
     });

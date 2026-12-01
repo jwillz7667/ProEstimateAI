@@ -12,6 +12,10 @@ const envSchema = z.object({
   FAL_KEY: z.string().min(1).optional(),
   GOOGLE_AI_API_KEY: z.string().min(1).optional(),
   DEEPSEEK_API_KEY: z.string().min(1).optional(),
+  // Model id for every DeepSeek call. Configurable because DeepSeek has been
+  // renaming models (deepseek-chat -> deepseek-v4-flash); switch on Railway
+  // after a test call instead of shipping a code change.
+  DEEPSEEK_MODEL: z.string().min(1).default("deepseek-chat"),
   PIAPI_API_KEY: z.string().min(1).optional(),
   ADMIN_EMAILS: z.string().optional().default(""),
   GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),

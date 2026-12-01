@@ -13,12 +13,12 @@ import {
 } from "./prompts/tier-bounds";
 import { parseModelJson } from "./llm-json";
 
-// DeepSeek is OpenAI-compatible. `deepseek-chat` supports JSON-mode output
+// DeepSeek is OpenAI-compatible; the model (env.DEEPSEEK_MODEL) supports JSON-mode output
 // via `response_format: { type: 'json_object' }`. We reuse the same transport
 // shape as estimate-gen.ts (native fetch + retry/backoff) to keep the
 // dependency surface small and the failure modes consistent.
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
-const DEEPSEEK_MODEL = "deepseek-chat";
+const DEEPSEEK_MODEL = env.DEEPSEEK_MODEL;
 
 const MAX_ATTEMPTS = 3;
 const INITIAL_BACKOFF_MS = 500;

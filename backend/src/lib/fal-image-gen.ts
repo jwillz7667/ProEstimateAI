@@ -11,7 +11,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 1_000;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_JSON_BYTES = 256 * 1024;
-const MAX_OUTPUT_PIXELS = 1024 * 1024;
+// fal bills per megapixel; 1024*1024 (1.05 MP) risks rounding up to 2 MP.
+const MAX_OUTPUT_PIXELS = 1_000_000;
 const MAX_INPUT_PIXELS = 64 * 1024 * 1024;
 
 interface ImageSize { width: number; height: number }

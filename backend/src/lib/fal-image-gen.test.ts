@@ -55,7 +55,7 @@ describe("fal FLUX.2 Flash", () => {
     const body = JSON.parse(init.body);
     expect(body).toMatchObject({ prompt, num_images: 1, enable_prompt_expansion: false, enable_safety_checker: true, output_format: "png" });
     expect(body.image_size.width / body.image_size.height).toBeCloseTo(0.75, 2);
-    expect(body.image_size.width * body.image_size.height).toBeLessThanOrEqual(1024 * 1024);
+    expect(body.image_size.width * body.image_size.height).toBeLessThanOrEqual(1_000_000);
     expect(body.image_urls[0]).toMatch(/^data:image\/png;base64,/);
     const input = await sharp(Buffer.from(body.image_urls[0].split(",")[1], "base64")).metadata();
     expect(input).toMatchObject(body.image_size);
@@ -76,7 +76,7 @@ describe("fal FLUX.2 Flash", () => {
   });
 
   it.each([["EXTERIOR", 16 / 9], ["BATHROOM", 3 / 4], ["KITCHEN", 4 / 3]])("keeps %s category framing for text-only concepts", async (projectType, ratio) => {
-    const sizeWidth = Math.floor(Math.sqrt(1024 * 1024 * ratio));
+    const sizeWidth = Math.floor(Math.sqrt(1_000_000 * ratio));
     const sizeHeight = Math.floor(sizeWidth / ratio);
     const fetchMock = mockSuccess(await image(sizeWidth, sizeHeight));
     expect(await generatePreviewImageFal({ prompt, projectType })).not.toBeNull();

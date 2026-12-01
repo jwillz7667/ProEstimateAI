@@ -283,7 +283,8 @@ async function attemptGeneration(
       prompt,
       output_format: "png",
       aspect_ratio: aspectRatio,
-      resolution: "2K",
+      // 1K matches the ~1 MP primary output and is the cheaper PiAPI tier.
+      resolution: "1K",
       ...(imageUrls.length > 0 ? { image_urls: imageUrls } : {}),
     },
   };
