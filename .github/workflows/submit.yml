@@ -12,6 +12,11 @@ on:
         description: 'Type "ship" to confirm App Store review submission'
         required: true
         default: ''
+      build_number:
+        description: 'Exact build number to submit (waits for it to appear and process); empty = newest'
+        required: false
+        default: ''
+        type: string
       replace_waiting:
         description: 'Withdraw a submission still WAITING_FOR_REVIEW and submit the newest build instead (never touches IN_REVIEW)'
         required: false
@@ -40,6 +45,7 @@ jobs:
       APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
       APP_REVIEW_DEMO_PASSWORD: ${{ secrets.APP_REVIEW_DEMO_PASSWORD }}
       REPLACE_WAITING_SUBMISSION: ${{ inputs.replace_waiting && 'true' || 'false' }}
+      SUBMIT_BUILD_NUMBER: ${{ inputs.build_number }}
       LC_ALL: en_US.UTF-8
       LANG: en_US.UTF-8
 

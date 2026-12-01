@@ -684,6 +684,11 @@ platform :ios do
     # locals would otherwise go out of scope on `break`).
     latest = nil
     deadline = Time.now + 2700 # 45 minutes total
+    # A build uploaded minutes ago can be missing from the API, which would
+    # silently select the previous build. SUBMIT_BUILD_NUMBER (submit
+    # workflow input build_number) makes the lane wait for that exact build.
+    required_build = ENV["SUBMIT_BUILD_NUMBER"].to_s.strip
+    required_build = nil if required_build.empty?
     loop do
       # Find the preReleaseVersion record for our target marketing
       # version, then walk its builds. This filters out builds for
@@ -708,6 +713,9 @@ platform :ios do
         latest = (builds_resp["data"] || []).first
         if latest.nil?
           UI.important("No build attached to #{target_marketing_version} yet — waiting 30s...")
+        elsif required_build && latest.dig("attributes", "version").to_s != required_build
+          UI.important("Newest visible build is #{latest.dig('attributes', 'version')}; waiting for build #{required_build} — 30s...")
+          latest = nil
         else
           state = latest.dig("attributes", "processingState")
           bnum  = latest.dig("attributes", "version") # build number
