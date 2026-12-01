@@ -186,10 +186,15 @@ CONTRACTOR'S REQUEST
         category,
         estimatedCost: clampResult.estimatedCost,
         unit,
-        quantity: Number(m.quantity) || 1,
+        quantity: positiveOr(m.quantity, 1),
         supplierName,
         supplierSearchQuery,
-        sortOrder: Number.isFinite(sortOrderRaw) ? sortOrderRaw : i,
+        // sortOrder is an Int column: a fractional or negative value from the
+        // model would make createMany throw and drop the whole list.
+        sortOrder:
+          Number.isFinite(sortOrderRaw) && sortOrderRaw >= 0
+            ? Math.round(sortOrderRaw)
+            : i,
       };
     });
 
@@ -275,7 +280,7 @@ export async function generateLaborEstimates(
       }
       return {
         taskName,
-        hoursEstimate: Number(l.hoursEstimate) || 1,
+        hoursEstimate: positiveOr(l.hoursEstimate, 1),
         ratePerHour: result.estimatedCost,
         category: String(l.category ?? "General Labor"),
       };
@@ -404,4 +409,10 @@ async function callDeepSeek(
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Model-supplied amount if it is a finite positive number, else the fallback. */
+function positiveOr(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }

@@ -18,7 +18,7 @@ struct EstimateDeliveryService: EstimateDeliveryServing {
     }
 
     func listProposals(projectId: String) async throws -> [Proposal] {
-        try await apiClient.request(.listProposals(projectId: projectId))
+        try await apiClient.requestAllPages { .listProposals(projectId: projectId, cursor: $0) }
     }
 
     func createProposal(estimateId: String) async throws -> Proposal {

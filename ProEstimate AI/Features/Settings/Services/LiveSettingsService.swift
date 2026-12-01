@@ -75,7 +75,7 @@ final class LiveSettingsService: SettingsServiceProtocol, Sendable {
     }
 
     func loadPricingProfiles() async throws -> [PricingProfile] {
-        try await apiClient.request(.listPricingProfiles)
+        try await apiClient.requestAllPages { .listPricingProfiles(cursor: $0) }
     }
 
     func savePricingProfile(_ profile: PricingProfile) async throws -> PricingProfile {

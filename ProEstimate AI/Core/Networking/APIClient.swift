@@ -230,6 +230,9 @@ final class APIClient: APIClientProtocol {
         var request = URLRequest(url: url)
         request.httpMethod = endpoint.method.rawValue
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let timeout = endpoint.timeoutInterval {
+            request.timeoutInterval = timeout
+        }
 
         // Inject bearer token for authenticated endpoints.
         if endpoint.requiresAuth, let token = accessToken {

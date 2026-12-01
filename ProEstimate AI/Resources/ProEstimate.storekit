@@ -86,7 +86,7 @@
             "internalID": "13F56498-03E4-4D33-A76B-3C4B8AF98180",
             "numberOfPeriods": 1,
             "paymentMode": "free",
-            "subscriptionPeriod": "P3D"
+            "subscriptionPeriod": "P1W"
           },
           "localizations": [
             {
@@ -119,7 +119,7 @@
             "internalID": "13F56498-03E4-4D33-A76B-3C4B8AF98181",
             "numberOfPeriods": 1,
             "paymentMode": "free",
-            "subscriptionPeriod": "P3D"
+            "subscriptionPeriod": "P1W"
           },
           "localizations": [
             {

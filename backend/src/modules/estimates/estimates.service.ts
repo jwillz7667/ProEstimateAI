@@ -364,7 +364,13 @@ export async function generateAI(
 
   const [selectedMaterials, defaultPricingProfile] = await Promise.all([
     prisma.materialSuggestion.findMany({
-      where: { projectId, isSelected: true },
+      // Labor rows share this table (category "Labor - ...") but are not
+      // materials; the estimator prices labor itself from company rates.
+      where: {
+        projectId,
+        isSelected: true,
+        NOT: { category: { startsWith: "Labor", mode: "insensitive" } },
+      },
       orderBy: { sortOrder: "asc" },
     }),
     prisma.pricingProfile.findFirst({
@@ -399,9 +405,12 @@ export async function generateAI(
       company.laborMarkupPercent != null
         ? Number(company.laborMarkupPercent)
         : undefined,
-    defaultTaxRate: company.defaultTaxRate
-      ? Number(company.defaultTaxRate)
-      : undefined,
+    // Stored as a percent (8.25); the generator expects a fraction. A
+    // stored 0 is a real no-tax jurisdiction, not "unset".
+    defaultTaxRate:
+      company.defaultTaxRate != null
+        ? Number(company.defaultTaxRate) / 100
+        : undefined,
     selectedMaterials: selectedMaterials.map((m) => ({
       name: m.name,
       category: m.category,

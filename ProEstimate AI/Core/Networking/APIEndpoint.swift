@@ -77,7 +77,7 @@ enum APIEndpoint: Sendable {
 
     // MARK: - Estimates
 
-    case listEstimates(projectId: String?, clientId: String? = nil)
+    case listEstimates(projectId: String?, clientId: String? = nil, cursor: String? = nil)
     case getEstimate(id: String)
     case createEstimate(body: Encodable & Sendable)
     /// AI-generate a complete estimate from the project's materials + the
@@ -118,7 +118,7 @@ enum APIEndpoint: Sendable {
 
     // MARK: - Proposals
 
-    case listProposals(projectId: String?)
+    case listProposals(projectId: String?, cursor: String? = nil)
     case getProposal(id: String)
     case createProposal(body: Encodable & Sendable)
     case updateProposal(id: String, body: Encodable & Sendable)
@@ -172,7 +172,7 @@ enum APIEndpoint: Sendable {
 
     // MARK: - Pricing Profiles
 
-    case listPricingProfiles
+    case listPricingProfiles(cursor: String?)
     case getPricingProfile(id: String)
     case createPricingProfile(body: Encodable & Sendable)
     case updatePricingProfile(id: String, body: Encodable & Sendable)
@@ -417,6 +417,17 @@ extension APIEndpoint {
         }
     }
 
+    /// Per-request idle timeout override. The AI estimate endpoint sends no
+    /// bytes until DeepSeek finishes (the server caps that at ~105s), so the
+    /// session's 30s idle timeout would abandon a request the server still
+    /// completes and bills. `nil` keeps the session default.
+    var timeoutInterval: TimeInterval? {
+        switch self {
+        case .generateAIEstimate: return 115
+        default: return nil
+        }
+    }
+
     /// Whether this endpoint requires an Authorization header with a bearer token.
     var requiresAuth: Bool {
         switch self {
@@ -451,13 +462,19 @@ extension APIEndpoint {
             if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
             if includeVoided { items.append(URLQueryItem(name: "include_voided", value: "true")) }
             return items.isEmpty ? nil : items
-        case let .listEstimates(projectId, clientId):
+        case let .listEstimates(projectId, clientId, cursor):
             var items: [URLQueryItem] = []
             if let projectId { items.append(URLQueryItem(name: "project_id", value: projectId)) }
             if let clientId { items.append(URLQueryItem(name: "client_id", value: clientId)) }
+            if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
             return items.isEmpty ? nil : items
-        case let .listProposals(projectId):
-            return projectId.map { [URLQueryItem(name: "project_id", value: $0)] }
+        case let .listProposals(projectId, cursor):
+            var items: [URLQueryItem] = []
+            if let projectId { items.append(URLQueryItem(name: "project_id", value: projectId)) }
+            if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
+            return items.isEmpty ? nil : items
+        case let .listPricingProfiles(cursor):
+            return cursor.map { [URLQueryItem(name: "cursor", value: $0)] }
         case let .listInvoices(projectId, cursor):
             var items: [URLQueryItem] = []
             if let projectId { items.append(URLQueryItem(name: "project_id", value: projectId)) }

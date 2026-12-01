@@ -179,6 +179,20 @@ describe("generateEstimate", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("never forwards a provider 401 as our own status (iOS would sign the user out)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      makeResponse({ error: { message: "Authentication Fails" } }, { ok: false, status: 401 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await generateEstimate(baseContext()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ statusCode: 503, code: "AI_PROVIDER_REJECTED" });
+    expect((err as AppError).message).not.toContain("Authentication Fails");
+    // Bad credentials are not retried.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("retries an unparseable completion and succeeds on a fresh one", async () => {
     const fetchMock = vi
       .fn()

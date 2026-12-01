@@ -117,6 +117,35 @@ describe('Apple subscription reconciliation regressions', () => {
     })).toEqual(expect.arrayContaining([expect.objectContaining({ includedQuantity: 0 })]));
   });
 
+  it('keeps a webhook-granted billing grace period when the same expired period is restored', async () => {
+    const { user, company } = await createUserWithFreeEntitlement({ freePlanId });
+    const payload = receipt({ purchaseDate: Date.now() - 60_000, expiresDate: Date.now() - 1_000 });
+    await restore(user.id, company.id, payload);
+    const graceEnds = Date.now() + 3 * 24 * 60 * 60 * 1000;
+    const failed = buildDecodedNotification({
+      notificationType: AppleNotificationType.DID_FAIL_TO_RENEW,
+      subtype: 'GRACE_PERIOD',
+      transactionInfo: payload,
+      renewalInfo: {
+        originalTransactionId: payload.originalTransactionId,
+        productId: payload.productId,
+        autoRenewStatus: 1,
+        gracePeriodExpiresDate: graceEnds,
+        isInBillingRetryPeriod: true,
+      },
+    });
+    failed.payload.signedDate = payload.signedDate! + 100;
+    await handleAppStoreWebhook(failed);
+    expect((await prisma.userEntitlement.findUniqueOrThrow({ where: { userId: user.id } })).status)
+      .toBe('GRACE_PERIOD');
+
+    // Foreground restore re-sends the same period with a fresh signedDate.
+    const snapshot = await restore(user.id, company.id, { ...payload, signedDate: Date.now() + 1_000 });
+    expect(snapshot.subscription_state).toBe('GRACE_PERIOD');
+    const row = await prisma.userEntitlement.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(row.gracePeriodEndsAt?.getTime()).toBe(graceEnds);
+  });
+
   it('keeps a refunded transaction revoked when its old pre-refund JWS is replayed', async () => {
     const { user, company } = await createUserWithFreeEntitlement({ freePlanId });
     const payload = receipt();

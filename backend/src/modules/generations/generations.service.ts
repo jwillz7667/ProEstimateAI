@@ -464,7 +464,15 @@ async function generateAndStoreMaterials(
 
   const allRecords = [...materialRecords, ...laborRecords];
 
-  await prisma.materialSuggestion.createMany({ data: allRecords });
+  // A new generation's suggestions replace the previous selection; otherwise
+  // every regeneration stacks another full set into the AI estimate.
+  await prisma.$transaction([
+    prisma.materialSuggestion.updateMany({
+      where: { projectId, generationId: { not: generationId }, isSelected: true },
+      data: { isSelected: false },
+    }),
+    prisma.materialSuggestion.createMany({ data: allRecords }),
+  ]);
 
   logger.info(
     {
@@ -504,6 +512,9 @@ async function generateAndStoreMaterials(
 /**
  * Default labor hours and hourly rates by project type, used for auto-estimate creation.
  */
+/** Title the auto-estimate is created with; also how a reusable AI draft is recognized. */
+const AUTO_ESTIMATE_TITLE = "AI-Generated Estimate";
+
 const DEFAULT_LABOR_BY_PROJECT_TYPE: Record<
   string,
   { hours: number; rate: number }
@@ -556,7 +567,8 @@ const DEFAULT_LABOR_BY_PROJECT_TYPE: Record<
  * If an estimate already exists for this project, its line items are deleted and repopulated
  * so that re-generation updates the estimate rather than creating duplicates.
  */
-async function autoCreateEstimate(
+/** Exported for integration tests; called after material suggestions are stored. */
+export async function autoCreateEstimate(
   projectId: string,
   companyId: string,
   userId: string,
@@ -605,28 +617,35 @@ async function autoCreateEstimate(
   // labor top-up line so installed skilled labor never bills at unskilled rates.
   const tierFloorRate = LABOR_RATE_BOUNDS[tier].min;
 
-  // Check if an estimate already exists for this project
+  // Only an untouched-status AI draft may be repopulated. Sent, approved or
+  // contractor-authored estimates are never rewritten by a new preview.
   const existingEstimates = await prisma.estimate.findMany({
-    where: { projectId, companyId },
+    where: {
+      projectId,
+      companyId,
+      status: "DRAFT",
+      title: AUTO_ESTIMATE_TITLE,
+    },
     orderBy: { createdAt: "asc" },
     take: 1,
   });
 
   let estimateId: string;
+  let replaceExisting = false;
 
   if (existingEstimates.length > 0) {
-    // Repopulate: delete existing line items, keep the estimate shell
+    // Repopulate: line items are replaced atomically in createBatch below.
     estimateId = existingEstimates[0].id;
-    await prisma.estimateLineItem.deleteMany({ where: { estimateId } });
+    replaceExisting = true;
     logger.info(
       { estimateId, projectId },
-      "Cleared existing estimate line items for repopulation",
+      "Repopulating existing AI draft estimate",
     );
   } else {
     // Create a new estimate via the estimates service
     const estimate = await estimatesService.create(companyId, userId, {
       project_id: projectId,
-      title: "AI-Generated Estimate",
+      title: AUTO_ESTIMATE_TITLE,
     });
     estimateId = estimate.id;
     logger.info({ estimateId, projectId }, "Created new auto-estimate");
@@ -776,7 +795,9 @@ async function autoCreateEstimate(
   }
 
   // Batch create all line items and recalculate totals once
-  await estimateLineItemsService.createBatch(estimateId, companyId, lineItems);
+  await estimateLineItemsService.createBatch(estimateId, companyId, lineItems, {
+    replaceExisting,
+  });
 
   // Update project status to ESTIMATE_CREATED if still in an earlier state
   const project = await prisma.project.findUnique({

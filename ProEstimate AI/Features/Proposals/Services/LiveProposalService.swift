@@ -10,7 +10,7 @@ final class LiveProposalService: ProposalServiceProtocol, Sendable {
     }
 
     func listByProject(projectId: String) async throws -> [Proposal] {
-        try await apiClient.request(.listProposals(projectId: projectId))
+        try await apiClient.requestAllPages { .listProposals(projectId: projectId, cursor: $0) }
     }
 
     func getProposal(id: String) async throws -> Proposal {

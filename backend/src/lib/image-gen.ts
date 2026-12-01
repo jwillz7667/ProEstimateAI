@@ -18,6 +18,9 @@ import {
   RecurrenceFrequency,
 } from "./prompts/types";
 
+/** Upper bound for one Google image request (2K renders typically take 10-40s). */
+const GOOGLE_IMAGE_TIMEOUT_MS = 90_000;
+
 const NANO_BANANA_2_1_MODEL = "gemini-nano-banana-2.1";
 
 let genAI: GoogleGenAI | null = null;
@@ -286,6 +289,9 @@ async function generatePreviewImageGoogle(
       model: NANO_BANANA_2_1_MODEL,
       contents,
       config: {
+        // A hung call would otherwise block the PiAPI fallback until the
+        // stuck-job reaper (10+ min) fails the generation.
+        abortSignal: AbortSignal.timeout(GOOGLE_IMAGE_TIMEOUT_MS),
         temperature,
         topP,
         maxOutputTokens: 32768,

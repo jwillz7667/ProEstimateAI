@@ -67,13 +67,15 @@ export const projectChangeOrderRoutes = Router({ mergeParams: true });
 projectChangeOrderRoutes.get(
   '/',
   wrap(async (req, res) => {
-    sendSuccess(
-      res,
-      await service.list(
-        req.params.projectId as string,
-        req.companyId!,
-        parsePagination(req.query as { cursor?: string; page_size?: string }),
-      ),
+    // iOS reads list endpoints as `data: [...]` with the cursor in
+    // `meta.pagination`, so the page object must not be sent as `data`.
+    const page = await service.list(
+      req.params.projectId as string,
+      req.companyId!,
+      parsePagination(req.query as { cursor?: string; page_size?: string }),
     );
+    sendSuccess(res, page.items, {
+      pagination: { next_cursor: page.nextCursor },
+    });
   }),
 );

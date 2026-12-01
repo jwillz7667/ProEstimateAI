@@ -63,6 +63,8 @@ async function piapiFetch<T>(path: string, options?: RequestInit): Promise<T> {
 
   const url = `${PIAPI_BASE_URL}${path}`;
   const response = await fetch(url, {
+    // Per-request cap; task polling has its own overall deadline.
+    signal: AbortSignal.timeout(30_000),
     ...options,
     headers: {
       "Content-Type": "application/json",

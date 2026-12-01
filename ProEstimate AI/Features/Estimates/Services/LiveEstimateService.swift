@@ -12,11 +12,11 @@ final class LiveEstimateService: EstimateServiceProtocol, Sendable {
     // MARK: - EstimateServiceProtocol
 
     func listByProject(projectId: String) async throws -> [Estimate] {
-        try await apiClient.request(.listEstimates(projectId: projectId))
+        try await apiClient.requestAllPages { .listEstimates(projectId: projectId, cursor: $0) }
     }
 
     func listByClient(clientId: String) async throws -> [Estimate] {
-        try await apiClient.request(.listEstimates(projectId: nil, clientId: clientId))
+        try await apiClient.requestAllPages { .listEstimates(projectId: nil, clientId: clientId, cursor: $0) }
     }
 
     func getEstimate(id: String) async throws -> Estimate {

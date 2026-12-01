@@ -21,13 +21,19 @@ const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_MODEL = 'deepseek-chat';
 
 /// Max attempts including the initial one — 3 tries covers the vast majority
-/// of DeepSeek transient 5xxs while keeping the caller's worst-case latency
-/// bounded at ~30s.
+/// of DeepSeek transient 5xxs; TOTAL_BUDGET_MS bounds the caller's latency.
 const MAX_ATTEMPTS = 3;
 /// Initial backoff; doubles each retry. 500ms, 1s, 2s.
 const INITIAL_BACKOFF_MS = 500;
 /// Per-attempt timeout so a hung TCP connection doesn't hold the request.
 const REQUEST_TIMEOUT_MS = 60_000;
+/// Whole-call budget across all attempts. The iOS client abandons any
+/// request after 120s (URLSession resource timeout); finishing (or failing)
+/// before that avoids a saved estimate the user never sees, followed by a
+/// retry that bills a second generation.
+const TOTAL_BUDGET_MS = 105_000;
+/// Don't start another attempt with less than this left in the budget.
+const MIN_ATTEMPT_MS = 20_000;
 
 export type LineItemCategory = 'materials' | 'labor' | 'other';
 
@@ -219,10 +225,13 @@ Respond with ONLY the JSON object. No markdown fences, no preamble, no trailing 
 
 async function callDeepSeekWithRetry(prompt: string): Promise<unknown> {
   let lastErr: unknown;
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const remaining = deadline - Date.now();
+    if (attempt > 0 && remaining < MIN_ATTEMPT_MS) break;
     try {
-      const text = await callDeepSeek(prompt);
+      const text = await callDeepSeek(prompt, Math.min(REQUEST_TIMEOUT_MS, remaining));
       if (!text.trim()) {
         throw new AppError(502, 'AI_EMPTY_RESPONSE', 'AI returned an empty response.');
       }
@@ -247,7 +256,10 @@ async function callDeepSeekWithRetry(prompt: string): Promise<unknown> {
       lastErr = err;
 
       // Don't retry on non-retryable errors (bad auth, validation).
-      if (err instanceof AppError && !isRetryableStatus(err.statusCode)) {
+      if (
+        err instanceof ProviderRejectedError ||
+        (err instanceof AppError && !isRetryableStatus(err.statusCode))
+      ) {
         throw err;
       }
 
@@ -276,9 +288,12 @@ async function callDeepSeekWithRetry(prompt: string): Promise<unknown> {
   );
 }
 
-async function callDeepSeek(systemPrompt: string): Promise<string> {
+async function callDeepSeek(
+  systemPrompt: string,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(DEEPSEEK_ENDPOINT, {
@@ -305,11 +320,17 @@ async function callDeepSeek(systemPrompt: string): Promise<string> {
 
     if (!response.ok) {
       const body = await response.text().catch(() => '');
-      throw new AppError(
-        response.status,
-        `DEEPSEEK_${response.status}`,
-        `DeepSeek returned HTTP ${response.status}${body ? `: ${body.slice(0, 500)}` : ''}`,
+      // Never forward the provider's status: a DeepSeek 401 (bad key) sent
+      // to iOS as our own 401 makes the app treat it as an expired session
+      // and sign the user out. Provider details stay in the server log.
+      logger.warn(
+        { status: response.status, body: body.slice(0, 500) },
+        'DeepSeek returned an error response',
       );
+      if (isRetryableStatus(response.status)) {
+        throw new AppError(502, 'AI_PROVIDER_UNAVAILABLE', `DeepSeek returned HTTP ${response.status}`);
+      }
+      throw new ProviderRejectedError(response.status);
     }
 
     const payload = (await response.json()) as {
@@ -342,6 +363,23 @@ async function callDeepSeek(systemPrompt: string): Promise<string> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * DeepSeek refused the request for a reason retrying won't fix (bad or
+ * revoked key, exhausted balance, rejected payload). Surfaced as 503 so the
+ * client shows "AI unavailable" instead of acting on the provider's status.
+ */
+class ProviderRejectedError extends AppError {
+  constructor(providerStatus: number) {
+    super(
+      503,
+      'AI_PROVIDER_REJECTED',
+      'AI estimating is unavailable right now. Start a blank estimate, or try again later.',
+    );
+    this.providerStatus = providerStatus;
+  }
+  providerStatus: number;
 }
 
 function isRetryableStatus(status: number): boolean {

@@ -1,4 +1,4 @@
-import { Prisma, type EntitlementStatus } from "@prisma/client";
+import { Prisma, type EntitlementStatus, type UserEntitlement } from "@prisma/client";
 import { getEntitlementUsageSnapshot } from "../../lib/entitlement-usage";
 import { ensureAccountTrial, readAccessEntitlement } from "../../lib/account-trial";
 import { prisma } from "../../config/database";
@@ -248,8 +248,10 @@ function eventTypeForNotification(type: string, subtype?: string): SubscriptionE
 function deriveSignedState(
   payload: AppleTransactionInfo,
   notification?: Notification,
-  existingAutoRenew?: boolean | null,
+  existing?: Pick<UserEntitlement,
+    "isAutoRenewEnabled" | "status" | "gracePeriodEndsAt" | "latestTransactionId"> | null,
 ) {
+  const existingAutoRenew = existing?.isAutoRenewEnabled;
   const expiresAt = new Date(payload.expiresDate!);
   const now = Date.now();
   const isTrial = payload.offerType === 1 && payload.offerDiscountType === "FREE_TRIAL";
@@ -272,6 +274,19 @@ function deriveSignedState(
     status = "GRACE_PERIOD";
   } else if (type === AppleNotificationType.DID_FAIL_TO_RENEW) {
     status = "BILLING_RETRY";
+  }
+  // Only webhooks carry renewal info. A restore/sync of the same expired
+  // period must not erase a billing grace period a webhook already granted.
+  if (
+    !notification &&
+    status === "EXPIRED" &&
+    existing?.latestTransactionId === payload.transactionId &&
+    existing.status === "GRACE_PERIOD" &&
+    existing.gracePeriodEndsAt &&
+    existing.gracePeriodEndsAt.getTime() > now
+  ) {
+    status = "GRACE_PERIOD";
+    gracePeriodEndsAt = existing.gracePeriodEndsAt;
   }
   if (type === AppleNotificationType.EXPIRED || type === AppleNotificationType.GRACE_PERIOD_EXPIRED) {
     status = "EXPIRED";
@@ -397,7 +412,7 @@ async function applyVerifiedTransaction(
     payload.purchaseDate < current.startsAt.getTime() &&
     payload.transactionId !== current.latestTransactionId;
   const stale = Boolean(previousPeriod || appleSignedDate < latestDate || payload.isUpgraded);
-  const state = deriveSignedState(payload, notification, current?.isAutoRenewEnabled);
+  const state = deriveSignedState(payload, notification, current);
   if (!stale) await assertSubscriptionOwnership(transaction, userId, payload.originalTransactionId);
 
   const entitlement = stale && current ? current : await transaction.userEntitlement.upsert({

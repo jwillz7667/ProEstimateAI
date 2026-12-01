@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { decodeProtectedHeader, importX509, jwtVerify } from "jose";
 import { logger } from "../config/logger";
 import { APPLE_ROOT_CA_G3 } from "./apple-root-cert";
+import { certificateExtensionOids } from "./x509-extensions";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -128,9 +129,9 @@ export class AppleJWSVerificationError extends Error {
  *   2. Walks the chain from leaf to root, asserting that each cert is
  *      signed by the next and that none are outside their validity
  *      window.
- *   3. Anchors the last cert to Apple Root CA G3 (either by SHA-256
- *      fingerprint match if the chain includes the root, or by
- *      verifying the last cert's signature against the embedded root).
+ *   3. Requires exactly three certs ending at Apple Root CA G3 (SHA-256
+ *      fingerprint match) and Apple's receipt-signing (leaf) and WWDR
+ *      (intermediate) marker extensions, as Apple's SignedDataVerifier does.
  *   4. Verifies the JWS signature itself using the leaf cert's public
  *      key, restricting `alg` to the algorithms Apple actually uses.
  *
@@ -152,6 +153,13 @@ async function verifyAppleJWSInternal<T>(
   if (!Array.isArray(header.x5c) || header.x5c.length === 0) {
     throw new AppleJWSVerificationError(
       "JWS protected header missing x5c certificate chain",
+    );
+  }
+  // Apple always sends leaf, WWDR intermediate, root. Matches the length
+  // check in Apple's app-store-server-library SignedDataVerifier.
+  if (header.x5c.length !== 3) {
+    throw new AppleJWSVerificationError(
+      `x5c chain must contain exactly 3 certificates, got ${header.x5c.length}`,
     );
   }
 
@@ -184,17 +192,23 @@ async function verifyAppleJWSInternal<T>(
     }
   }
 
-  // Anchor: the last cert must be Apple Root CA G3, or be signed by it.
+  // Anchor: the last cert must be Apple Root CA G3 itself.
   const last = chain[chain.length - 1];
-  const anchoredAtRoot =
-    last.fingerprint256 === APPLE_ROOT_CA_G3.fingerprint256;
-  const signedByRoot =
-    !anchoredAtRoot && last.verify(APPLE_ROOT_CA_G3.publicKey);
-  if (!anchoredAtRoot && !signedByRoot) {
+  if (last.fingerprint256 !== APPLE_ROOT_CA_G3.fingerprint256) {
     throw new AppleJWSVerificationError(
       "x5c chain does not terminate at Apple Root CA G3",
     );
   }
+
+  // Many Apple-issued certificates chain to Root CA G3 (for example Apple
+  // Pay certificates a developer holds the key for). Only the App Store
+  // receipt-signing leaf under the WWDR intermediate may sign StoreKit data,
+  // identified by Apple's marker extensions.
+  if (!chain[1].ca) {
+    throw new AppleJWSVerificationError("x5c[1] is not a CA certificate");
+  }
+  requireExtension(chain[0], APPLE_RECEIPT_SIGNING_OID, "x5c[0]");
+  requireExtension(chain[1], APPLE_WWDR_INTERMEDIATE_OID, "x5c[1]");
 
   // Verify the JWS signature using the leaf cert's public key.
   const leafKey = await importX509(chain[0].toString(), header.alg);
@@ -204,6 +218,27 @@ async function verifyAppleJWSInternal<T>(
 
   logger.debug({ alg: header.alg, label }, "Apple JWS verified");
   return payload as T;
+}
+
+/** Marker extension on the App Store receipt-signing leaf certificate. */
+const APPLE_RECEIPT_SIGNING_OID = "1.2.840.113635.100.6.11.1";
+/** Marker extension on Apple's WWDR intermediate CA. */
+const APPLE_WWDR_INTERMEDIATE_OID = "1.2.840.113635.100.6.2.1";
+
+function requireExtension(cert: X509Certificate, oid: string, label: string) {
+  let oids: string[];
+  try {
+    oids = certificateExtensionOids(cert.raw);
+  } catch (err) {
+    throw new AppleJWSVerificationError(
+      `${label} extensions could not be parsed: ${(err as Error).message}`,
+    );
+  }
+  if (!oids.includes(oid)) {
+    throw new AppleJWSVerificationError(
+      `${label} is missing Apple extension ${oid}`,
+    );
+  }
 }
 
 export async function verifyAppleJWS<T>(jws: string, label: string): Promise<T> {

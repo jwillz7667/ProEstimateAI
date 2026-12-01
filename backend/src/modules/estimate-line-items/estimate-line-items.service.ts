@@ -139,9 +139,16 @@ export async function createBatch(
   estimateId: string,
   companyId: string,
   items: ReadonlyArray<CreateEstimateLineItemInput>,
+  options: { replaceExisting?: boolean } = {},
 ) {
   return prisma.$transaction(async (tx) => {
     const estimate = await lockEstimate(tx, estimateId, companyId);
+    // Clearing happens after the lock and editability check, in the same
+    // transaction, so a sent/approved quote is never emptied and a failed
+    // insert never leaves a draft without its items.
+    if (options.replaceExisting) {
+      await tx.estimateLineItem.deleteMany({ where: { estimateId } });
+    }
     const results = [];
     for (const data of items) {
       await verifyReferences(tx, estimateId, estimate.projectId, data);

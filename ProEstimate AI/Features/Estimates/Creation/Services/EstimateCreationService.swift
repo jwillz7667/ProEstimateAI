@@ -40,7 +40,7 @@ struct EstimateCreationService: EstimateCreationServing {
     }
 
     func listEstimates(projectId: String) async throws -> [Estimate] {
-        try await apiClient.request(.listEstimates(projectId: projectId))
+        try await apiClient.requestAllPages { .listEstimates(projectId: projectId, cursor: $0) }
     }
 }
 
