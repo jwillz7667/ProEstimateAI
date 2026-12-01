@@ -763,7 +763,17 @@ platform :ios do
 
     in_review = all_submissions.select { |s| %w[WAITING_FOR_REVIEW IN_REVIEW].include?(s.dig("attributes", "state")) }
     unless in_review.empty?
-      UI.user_error!("An App Store submission is already waiting for review or in review. Resolve it in App Store Connect before submitting another build; this lane will not withdraw it.")
+      # Withdrawing a submission is opt-in per run (submit workflow input
+      # replace_waiting). Only submissions Apple has not started reviewing are
+      # withdrawn; one already IN_REVIEW is never touched.
+      replace_waiting = ENV["REPLACE_WAITING_SUBMISSION"] == "true"
+      only_waiting = in_review.all? { |s| s.dig("attributes", "state") == "WAITING_FOR_REVIEW" }
+      if replace_waiting && only_waiting
+        UI.important("Withdrawing #{in_review.size} submission(s) waiting for review so the newer build replaces it (REPLACE_WAITING_SUBMISSION=true).")
+        open_submissions += in_review
+      else
+        UI.user_error!("An App Store submission is already waiting for review or in review. Resolve it in App Store Connect before submitting another build; this lane will not withdraw it unless replace_waiting is set and Apple has not started the review.")
+      end
     end
 
     blocking_states = %w[READY_FOR_REVIEW WAITING_FOR_REVIEW UNRESOLVED_ISSUES CANCELING]
