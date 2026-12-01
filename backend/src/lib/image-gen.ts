@@ -129,11 +129,12 @@ export interface ReferencePhoto {
 /**
  * Generate a preview image using the best available provider.
  *
- * Provider strategy:
- *   1. Low-cost fal.ai FLUX.2 Flash when FAL_KEY is set.
- *   2. Google GenAI Nano Banana 2.1 when GOOGLE_AI_API_KEY is set.
- *   3. PiAPI Nano Banana 2.1 when PIAPI_API_KEY is set, with Nano Banana 2
- *      retained as a last resort if the newer model is unavailable.
+ * Providers are tried in env.IMAGE_PROVIDER_ORDER (default "google,piapi"),
+ * skipping any without a key:
+ *   - google: Nano Banana 2.1 via the Gemini API (GOOGLE_AI_API_KEY).
+ *   - piapi: Nano Banana 2.1 via PiAPI, with Nano Banana 2 as its own last
+ *     resort (PIAPI_API_KEY).
+ *   - fal: FLUX.2 Flash (FAL_KEY). A fal safety rejection stops the chain.
  *
  * All return GeneratedImage with the same shape; the caller is unaware
  * of which provider fulfilled the request.
@@ -151,59 +152,48 @@ export async function generatePreviewImage(
     return null;
   }
 
-  if (env.FAL_KEY) {
-    try {
-      const result = await generatePreviewImageFal({
-        prompt: buildFullPrompt(userPrompt, context, !!referencePhoto),
-        projectType: context.projectType,
-        referencePhoto,
-      });
-      if (result) return result;
-    } catch (error) {
-      if (error instanceof ImageSafetyError) {
-        logger.warn({ provider: "fal" }, "Image safety rejection; generation stopped");
-        return null;
+  for (const provider of env.IMAGE_PROVIDER_ORDER) {
+    if (provider === "fal") {
+      if (!env.FAL_KEY) continue;
+      try {
+        const result = await generatePreviewImageFal({
+          prompt: buildFullPrompt(userPrompt, context, !!referencePhoto),
+          projectType: context.projectType,
+          referencePhoto,
+        });
+        if (result) return result;
+      } catch (error) {
+        if (error instanceof ImageSafetyError) {
+          logger.warn({ provider: "fal" }, "Image safety rejection; generation stopped");
+          return null;
+        }
+        logger.warn({ provider: "fal" }, "FLUX.2 Flash unavailable; trying next provider");
       }
-      logger.warn({ provider: "fal" }, "FLUX.2 Flash unavailable; trying fallback provider");
+      continue;
     }
-  }
 
-  if (env.GOOGLE_AI_API_KEY) {
-    try {
-      logger.info(
-        { provider: "google" },
-        "Attempting Google GenAI image generation",
-      );
-      const googleResult = await generatePreviewImageGoogle(
-        userPrompt,
-        context,
-        referencePhoto,
-      );
-      if (googleResult) {
-        logger.info(
-          { provider: "google", durationMs: googleResult.durationMs },
-          "Google GenAI generation succeeded",
-        );
-        return googleResult;
+    if (provider === "google") {
+      if (!env.GOOGLE_AI_API_KEY) continue;
+      try {
+        logger.info({ provider: "google" }, "Attempting Google GenAI image generation");
+        const googleResult = await generatePreviewImageGoogle(userPrompt, context, referencePhoto);
+        if (googleResult) {
+          logger.info(
+            { provider: "google", durationMs: googleResult.durationMs },
+            "Google GenAI generation succeeded",
+          );
+          return googleResult;
+        }
+        logger.warn({ provider: "google" }, "Google GenAI returned null; trying next provider");
+      } catch (googleErr) {
+        logger.error({ err: googleErr, provider: "google" }, "Google GenAI generation failed; trying next provider");
       }
-      logger.warn(
-        { provider: "google" },
-        "Google GenAI returned null — falling through to PiAPI",
-      );
-    } catch (googleErr) {
-      logger.error(
-        { err: googleErr, provider: "google" },
-        "Google GenAI generation failed — falling through to PiAPI",
-      );
+      continue;
     }
-  }
 
-  if (env.PIAPI_API_KEY) {
+    if (!env.PIAPI_API_KEY) continue;
     try {
-      logger.info(
-        { provider: "piapi" },
-        "Attempting PiAPI image generation (fallback)",
-      );
+      logger.info({ provider: "piapi" }, "Attempting PiAPI image generation");
       const piResult = await generatePreviewImagePiAPI({
         userPrompt,
         context,
@@ -217,20 +207,15 @@ export async function generatePreviewImage(
         );
         return piResult;
       }
-      logger.warn(
-        { provider: "piapi" },
-        "PiAPI returned null — no provider produced an image",
-      );
+      logger.warn({ provider: "piapi" }, "PiAPI returned null; trying next provider");
     } catch (piErr) {
-      logger.error(
-        { err: piErr, provider: "piapi" },
-        "PiAPI generation failed",
-      );
+      logger.error({ err: piErr, provider: "piapi" }, "PiAPI generation failed; trying next provider");
     }
   }
 
   logger.error(
-    "No image generation provider produced an image (need FAL_KEY, GOOGLE_AI_API_KEY or PIAPI_API_KEY)",
+    { order: env.IMAGE_PROVIDER_ORDER },
+    "No image generation provider produced an image (check IMAGE_PROVIDER_ORDER and provider keys)",
   );
   return null;
 }

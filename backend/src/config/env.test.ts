@@ -39,3 +39,33 @@ describe('public API origin', () => {
     }
   });
 });
+
+describe('spend and provider settings', () => {
+  async function load(overrides: Record<string, string | undefined> = {}) {
+    vi.resetModules();
+    vi.stubEnv('DATABASE_URL', 'postgresql://test:test@localhost:5432/test');
+    vi.stubEnv('JWT_SECRET', 'test-secret-test-secret-test-secret-aaaaa');
+    vi.stubEnv('JWT_REFRESH_SECRET', 'test-refresh-test-refresh-test-refresh-aaa');
+    for (const [key, value] of Object.entries(overrides)) vi.stubEnv(key, value);
+    return (await import('./env')).env;
+  }
+
+  it('defaults to Nano Banana only, no free account trial, and deepseek-chat', async () => {
+    const env = await load({ IMAGE_PROVIDER_ORDER: undefined, ACCOUNT_TRIAL_ENABLED: undefined, DEEPSEEK_MODEL: undefined });
+    expect(env.IMAGE_PROVIDER_ORDER).toEqual(['google', 'piapi']);
+    expect(env.ACCOUNT_TRIAL_ENABLED).toBe(false);
+    expect(env.DEEPSEEK_MODEL).toBe('deepseek-chat');
+  });
+
+  it('parses a custom provider order', async () => {
+    expect((await load({ IMAGE_PROVIDER_ORDER: ' Google , piapi,FAL ' })).IMAGE_PROVIDER_ORDER).toEqual(['google', 'piapi', 'fal']);
+  });
+
+  it('refuses to boot with an unknown image provider', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(load({ IMAGE_PROVIDER_ORDER: 'google,midjourney' })).rejects.toThrow('exit');
+    exit.mockRestore();
+    error.mockRestore();
+  });
+});

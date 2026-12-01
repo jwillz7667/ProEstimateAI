@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
 const mocks = vi.hoisted(() => ({
-  env: { FAL_KEY: undefined as string | undefined, GOOGLE_AI_API_KEY: "google-test" as string | undefined, PIAPI_API_KEY: "piapi-test" as string | undefined },
+  env: { FAL_KEY: undefined as string | undefined, GOOGLE_AI_API_KEY: "google-test" as string | undefined, PIAPI_API_KEY: "piapi-test" as string | undefined, IMAGE_PROVIDER_ORDER: ["google", "piapi"] as string[] },
   generateContent: vi.fn(),
 }));
 vi.mock("../config/env", () => ({ env: mocks.env }));
@@ -36,6 +36,7 @@ function mockPiAPISuccess(options: { contentType?: string; singularOutput?: bool
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.env.FAL_KEY = undefined;
+  mocks.env.IMAGE_PROVIDER_ORDER = ["google", "piapi"];
   mocks.env.GOOGLE_AI_API_KEY = "google-test";
   mocks.env.PIAPI_API_KEY = "piapi-test";
   const data = await sharp({ create: { width: 30, height: 40, channels: 3, background: "white" } }).png().toBuffer();
@@ -159,7 +160,20 @@ describe("Google reference framing", () => {
   });
 });
 
-describe("low-cost primary provider", () => {
+describe("default provider order is Nano Banana only", () => {
+  it("never calls fal by default, even when FAL_KEY is set", async () => {
+    mocks.env.FAL_KEY = "fal-test";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await generatePreviewImage("Repaint", context, source))?.base64Data).toBe("result");
+    expect(mocks.generateContent).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("fal.run"))).toBe(false);
+  });
+});
+
+describe("fal when listed in IMAGE_PROVIDER_ORDER", () => {
+  beforeEach(() => { mocks.env.IMAGE_PROVIDER_ORDER = ["fal", "google", "piapi"]; });
+
   it("uses fal before existing providers and preserves the shared edit prompt", async () => {
     mocks.env.FAL_KEY = "fal-test";
     const taskBase = "https://queue.fal.run/fal-ai/flux-2/requests/primary-task";

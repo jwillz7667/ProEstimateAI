@@ -12,6 +12,14 @@ const envSchema = z.object({
   FAL_KEY: z.string().min(1).optional(),
   GOOGLE_AI_API_KEY: z.string().min(1).optional(),
   DEEPSEEK_API_KEY: z.string().min(1).optional(),
+  // Image providers tried in order for AI previews. Default is Nano Banana
+  // only: Google direct, then the same model through PiAPI. Add "fal" to use
+  // FLUX.2 Flash as well, e.g. "google,piapi,fal".
+  IMAGE_PROVIDER_ORDER: z
+    .string()
+    .default("google,piapi")
+    .transform((value) => value.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean))
+    .pipe(z.array(z.enum(["google", "piapi", "fal"])).min(1)),
   // Model id for every DeepSeek call. Configurable because DeepSeek has been
   // renaming models (deepseek-chat -> deepseek-v4-flash); switch on Railway
   // after a test call instead of shipping a code change.

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     GOOGLE_AI_API_KEY: undefined,
     PIAPI_API_KEY: undefined,
     API_BASE_URL: "https://api.example.test",
+    IMAGE_PROVIDER_ORDER: ["fal"] as string[],
   },
   db: {
     project: { findFirst: vi.fn() },
