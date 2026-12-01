@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 /// Root view that checks authentication state and routes to either
 /// the main tab interface or the login screen with an animated transition.
@@ -79,10 +80,28 @@ struct AuthGateView: View {
 
     private func presentLoginOfferIfReady() {
         guard isLoginOfferReady else { return }
-        paywallPresenter.presentLoginOffer(
-            sessionID: TokenStore.shared.sessionIdentifier,
-            userID: appState.currentUser?.id
-        )
+        Task {
+            // The server record can lag a purchase (sync or webhook not yet
+            // processed). If StoreKit already holds an active subscription,
+            // this person is paying: never show them a sales sheet.
+            if await Self.hasActiveAppStoreSubscription() { return }
+            guard isLoginOfferReady else { return }
+            paywallPresenter.presentLoginOffer(
+                sessionID: TokenStore.shared.sessionIdentifier,
+                userID: appState.currentUser?.id
+            )
+        }
+    }
+
+    private static func hasActiveAppStoreSubscription() async -> Bool {
+        for await result in Transaction.currentEntitlements {
+            if case let .verified(transaction) = result,
+               transaction.productType == .autoRenewable,
+               transaction.revocationDate == nil {
+                return true
+            }
+        }
+        return false
     }
 
     private var splashView: some View {

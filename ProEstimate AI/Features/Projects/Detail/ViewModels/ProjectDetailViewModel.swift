@@ -517,6 +517,12 @@ final class ProjectDetailViewModel {
             let estimate: Estimate = try await apiClient.request(.generateAIEstimate(body: body))
             estimates.insert(estimate, at: 0)
             return estimate
+        } catch let APIError.paywall(decision) {
+            // A subscriber at a usage cap gets the plan-limit alert with its
+            // reset time; a free account gets the paywall. Never a generic
+            // "requires a Pro subscription" error.
+            generationPaywall = decision
+            return nil
         } catch {
             errorMessage = error.localizedDescription
             return nil

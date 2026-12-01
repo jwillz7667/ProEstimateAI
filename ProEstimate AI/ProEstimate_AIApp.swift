@@ -23,6 +23,7 @@ struct ProEstimate_AIApp: App {
     @State private var usageMeterStore = UsageMeterStore.shared
     @State private var featureGateCoordinator = FeatureGateCoordinator.shared
     @State private var paywallPresenter = PaywallPresenter()
+    @State private var modalPaywallPresenter = ModalPaywallPresenter()
     @State private var isReconcilingPurchases = false
     @State private var appearanceStore = AppearanceStore()
     @State private var onboardingStore = OnboardingStore.shared
@@ -177,7 +178,14 @@ struct ProEstimate_AIApp: App {
                         appRouter.resetAll()
                     }
                 }
-                .sheet(item: $paywallPresenter.activeDecision) { decision in
+                .sheet(item: $paywallPresenter.activeDecision, onDismiss: {
+                    // Closing a paywall (not only purchasing) re-reads access,
+                    // so a lapsed account's Pro UI does not linger.
+                    Task {
+                        await entitlementStore.refresh()
+                        await usageMeterStore.refresh()
+                    }
+                }) { decision in
                     PaywallHostView(decision: decision) {
                         paywallPresenter.dismiss()
                         Task {
@@ -228,6 +236,20 @@ struct ProEstimate_AIApp: App {
         // for users who already have Pro access, so legacy / future call
         // sites cannot surface a paywall to a paying subscriber.
         paywallPresenter.configure(entitlementStore: entitlementStore)
+        paywallPresenter.presentOverModal = { [modalPaywallPresenter, appearanceStore, entitlementStore, usageMeterStore] decision in
+            modalPaywallPresenter.presentIfModal(
+                decision,
+                locale: appearanceStore.locale,
+                colorScheme: appearanceStore.colorScheme
+            ) {
+                // Any close or purchase re-reads access so gates and upsells
+                // match the server right away.
+                Task {
+                    await entitlementStore.refresh()
+                    await usageMeterStore.refresh()
+                }
+            }
+        }
 
         // Only a definitive rejection of the current login signs the user
         // out. Ignore callbacks queued before a logout/account switch.

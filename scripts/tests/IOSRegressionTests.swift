@@ -30,6 +30,7 @@ struct IOSRegressionTests {
         try commerceContracts()
         try loginTrialOffer()
         try loginOfferFrequency()
+        try paywallOverModals()
         try await transactionDelivery()
         try await paidUsageLimits()
         try await paidFeatureBoundaries()
@@ -222,6 +223,34 @@ struct IOSRegressionTests {
         onboarding.markLoginOfferHandled(sessionID: session, userID: "user-3", now: start)
         onboarding.presentLoginOffer(sessionID: session, userID: "user-3", now: start)
         try expect(onboarding.activeDecision == nil, "Declining the onboarding offer must not trigger a second sales sheet")
+    }
+
+    /// A paywall or limit alert raised while a sheet or full-screen flow is up
+    /// must go through the app's modal hook, not the root sheet that cannot
+    /// appear over another modal.
+    static func paywallOverModals() throws {
+        let presenter = PaywallPresenter()
+        presenter.configure(entitlementStore: .preview(snapshot: .sampleFree))
+        var routed: [PaywallPlacement] = []
+        presenter.presentOverModal = { decision in routed.append(decision.placement); return true }
+        presenter.present(.settingsUpgrade)
+        try expect(presenter.activeDecision == nil && routed.count == 1, "A paywall over a modal must not use the root sheet")
+
+        let limitJSON = """
+        {"placement":"USAGE_LIMIT_DAILY","trigger_reason":"cap","blocking":true,"headline":"Daily limit","subheadline":"More soon","primary_cta_title":"OK","secondary_cta_title":null,"show_continue_free":false,"show_restore_purchases":false,"recommended_product_id":null,"available_products":null}
+        """
+        let limit = try JSONDecoder().decode(PaywallDecision.self, from: Data(limitJSON.utf8))
+        presenter.present(limit)
+        try expect(presenter.activeLimitNotice == nil && routed.last == .usageLimitDaily, "A limit alert over a modal must use the modal hook")
+
+        presenter.presentOverModal = { _ in false }
+        presenter.present(.settingsUpgrade)
+        try expect(presenter.activeDecision != nil, "With no modal showing, the root sheet presents the paywall")
+
+        var calledWhileRootShowing = false
+        presenter.presentOverModal = { _ in calledWhileRootShowing = true; return true }
+        presenter.present(.settingsUpgrade)
+        try expect(!calledWhileRootShowing, "A paywall already on the root sheet is updated in place, not stacked")
     }
 
     static func loginTrialOffer() throws {

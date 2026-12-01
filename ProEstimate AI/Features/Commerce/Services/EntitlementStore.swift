@@ -32,6 +32,8 @@ final class EntitlementStore {
     private var revision = 0
     private(set) var sessionRevision = 0
     private let logger = Logger(subsystem: AppConstants.bundleID, category: "EntitlementStore")
+    /// Seconds to wait before each retry of a failed first load.
+    private static let initialLoadRetryDelays: [UInt64] = [1, 3, 6]
 
     // MARK: - Init
 
@@ -136,15 +138,29 @@ final class EntitlementStore {
         lastError = nil
         defer { if revision == requestRevision { isLoading = false } }
 
-        do {
-            let updatedSnapshot = try await commerceAPI.fetchEntitlement()
-            guard revision == requestRevision else { return }
-            snapshot = updatedSnapshot
-            logger.info("Entitlement refreshed. State: \(updatedSnapshot.subscriptionState.rawValue), Plan: \(updatedSnapshot.currentPlanCode.rawValue)")
-        } catch {
-            guard revision == requestRevision else { return }
-            lastError = error
-            logger.error("Failed to refresh entitlement: \(error.localizedDescription)")
+        // Until the first snapshot arrives every gate treats the user as free,
+        // so a subscriber whose first fetch fails would see paywalls. Retry
+        // that first load a few times before giving up.
+        var retriesLeft = Self.initialLoadRetryDelays[...]
+        while true {
+            do {
+                let updatedSnapshot = try await commerceAPI.fetchEntitlement()
+                guard revision == requestRevision else { return }
+                snapshot = updatedSnapshot
+                logger.info("Entitlement refreshed. State: \(updatedSnapshot.subscriptionState.rawValue), Plan: \(updatedSnapshot.currentPlanCode.rawValue)")
+                return
+            } catch {
+                guard revision == requestRevision else { return }
+                if snapshot == nil, let delay = retriesLeft.popFirst() {
+                    logger.warning("Initial entitlement load failed; retrying in \(delay) s: \(error.localizedDescription)")
+                    try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                    guard revision == requestRevision else { return }
+                    continue
+                }
+                lastError = error
+                logger.error("Failed to refresh entitlement: \(error.localizedDescription)")
+                return
+            }
         }
 
     }

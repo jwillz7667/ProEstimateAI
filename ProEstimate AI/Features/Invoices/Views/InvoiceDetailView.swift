@@ -26,6 +26,8 @@ struct InvoiceDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
+    @Environment(FeatureGateCoordinator.self) private var featureGate
+    @Environment(PaywallPresenter.self) private var paywall
 
     /// Identifiable wrapper so the share sheet can be driven by `.sheet(item:)`
     /// — the file URL is the identity, matching `ProjectDetailView`.
@@ -63,6 +65,11 @@ struct InvoiceDetailView: View {
         .refreshable {
             await viewModel.load(id: invoiceId)
             await refreshFinanceLink()
+        }
+        .onChange(of: viewModel.paywallDecision) { _, decision in
+            guard let decision else { return }
+            viewModel.paywallDecision = nil
+            paywall.present(decision)
         }
         .task {
             if viewModel.invoice == nil {
@@ -375,6 +382,12 @@ struct InvoiceDetailView: View {
                     isLoading: viewModel.isPerformingAction,
                     isDisabled: viewModel.isPerformingAction || viewModel.isExporting
                 ) {
+                    // Emailing an invoice is a Pro feature; show the paywall
+                    // up front instead of letting the server refuse it.
+                    if case let .blocked(decision) = featureGate.guardCreateInvoice() {
+                        paywall.present(decision)
+                        return
+                    }
                     Task { await viewModel.markAsSent(); await refreshFinanceLink() }
                 }
             }

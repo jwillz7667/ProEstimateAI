@@ -16,6 +16,9 @@ final class InvoiceDetailViewModel {
     /// paid, delete, export) fails — kept separate from `errorMessage` so a
     /// failed action doesn't replace the loaded invoice with an error state.
     var actionError: String?
+    /// Set when the server refuses an action that needs Pro; the view
+    /// presents the paywall instead of an OK-only error.
+    var paywallDecision: PaywallDecision?
     var isPerformingAction: Bool = false
     var isExporting: Bool = false
     var paymentNeedsRefresh: Bool = false
@@ -71,6 +74,8 @@ final class InvoiceDetailViewModel {
 
         do {
             invoice = try await invoiceService.sendInvoice(id: current.id)
+        } catch let APIError.paywall(decision) {
+            paywallDecision = decision
         } catch {
             actionError = error.localizedDescription
         }

@@ -6,12 +6,13 @@ import { env } from '../../src/config/env';
 import * as appleApi from '../../src/lib/apple-server-api';
 import {
   AppleJWSVerificationError,
+  AppleNotificationSubtype,
   AppleNotificationType,
   type AppleTransactionInfo,
   verifyAndDecodeNotification,
   verifyAppleJWS,
 } from '../../src/lib/apple-storekit';
-import { createPurchaseAttempt, handleAppStoreWebhook, restorePurchases, syncTransaction } from '../../src/modules/commerce/commerce.service';
+import { createPurchaseAttempt, getEffectiveEntitlement, handleAppStoreWebhook, restorePurchases, syncTransaction } from '../../src/modules/commerce/commerce.service';
 import { handleAppStoreNotification } from '../../src/modules/commerce/commerce-webhook.controller';
 import {
   buildAppleTransactionInfo, buildDecodedNotification, createUserWithFreeEntitlement,
@@ -115,6 +116,51 @@ describe('Apple subscription reconciliation regressions', () => {
     expect(await prisma.usageBucket.findMany({
       where: { userId: expiredOwner.user.id, source: 'PRO_SUBSCRIPTION' },
     })).toEqual(expect.arrayContaining([expect.objectContaining({ includedQuantity: 0 })]));
+  });
+
+  it('never lets a sandbox restore replace the App Review demo grant', async () => {
+    const { user, company } = await createUserWithFreeEntitlement({ freePlanId });
+    const pro = await prisma.plan.findFirstOrThrow({ where: { code: 'PRO_MONTHLY' } });
+    await prisma.userEntitlement.update({ where: { userId: user.id }, data: {
+      status: 'ADMIN_OVERRIDE', source: 'APP_REVIEW_DEMO', planId: pro.id,
+    } });
+    await restore(user.id, company.id, receipt({ expiresDate: Date.now() + 60_000 }));
+    const row = await prisma.userEntitlement.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(row.status).toBe('ADMIN_OVERRIDE');
+    expect(row.source).toBe('APP_REVIEW_DEMO');
+    expect((await getEffectiveEntitlement(user.id, company.id)).subscription_state).toBe('ADMIN_OVERRIDE');
+  });
+
+  it('shows a resubscribe after an earlier cancellation as an active renewing subscription', async () => {
+    const { user, company } = await createUserWithFreeEntitlement({ freePlanId });
+    const first = receipt({ purchaseDate: Date.now() - 60_000, expiresDate: Date.now() + 30_000 });
+    await restore(user.id, company.id, first);
+    const off = buildDecodedNotification({
+      notificationType: AppleNotificationType.DID_CHANGE_RENEWAL_STATUS,
+      subtype: AppleNotificationSubtype.AUTO_RENEW_DISABLED,
+      transactionInfo: first,
+    });
+    off.payload.signedDate = first.signedDate! + 100;
+    await handleAppStoreWebhook(off);
+    expect((await prisma.userEntitlement.findUniqueOrThrow({ where: { userId: user.id } })).status).toBe('CANCELED_ACTIVE');
+
+    const second = receipt({
+      originalTransactionId: first.originalTransactionId,
+      transactionId: randomUUID(),
+      purchaseDate: Date.now(),
+      expiresDate: Date.now() + 30 * 86_400_000,
+      signedDate: Date.now() + 1_000,
+    });
+    const snapshot = await restore(user.id, company.id, second);
+    expect(snapshot.subscription_state).toBe('PRO_ACTIVE');
+    expect(snapshot.is_auto_renew_enabled).toBe(true);
+  });
+
+  it('labels a lapsed subscriber as Free rather than their old Pro plan', async () => {
+    const { user, company } = await createUserWithFreeEntitlement({ freePlanId });
+    const snapshot = await restore(user.id, company.id, receipt({ purchaseDate: Date.now() - 60_000, expiresDate: Date.now() - 1_000 }));
+    expect(snapshot.subscription_state).toBe('EXPIRED');
+    expect(snapshot.current_plan_code).toBe('FREE_STARTER');
   });
 
   it('keeps a webhook-granted billing grace period when the same expired period is restored', async () => {

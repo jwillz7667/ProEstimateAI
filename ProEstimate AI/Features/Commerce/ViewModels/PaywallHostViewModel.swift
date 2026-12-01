@@ -79,6 +79,8 @@ final class PaywallHostViewModel {
     private let commerceAPI: CommerceAPIClientProtocol
     private let catalogService: StoreKitCatalogProviding
     private let purchaseCoordinator: PurchaseCoordinating
+    @ObservationIgnored private var activationRetry: Task<Void, Never>?
+    private static let activationRetryDelays: [UInt64] = [3, 10, 30]
     private let entitlementStore: EntitlementStore
     private let logger = Logger(subsystem: AppConstants.bundleID, category: "PaywallVM")
 
@@ -249,6 +251,23 @@ final class PaywallHostViewModel {
         isPurchasing = false
     }
 
+    /// Apple charged (or started the trial) but our server did not confirm it.
+    /// Keep re-delivering the receipt in the background; the paywall closes
+    /// itself as soon as access appears, so the buyer is not left locked out
+    /// until the next app launch.
+    private func startActivationRetries() {
+        guard activationRetry == nil else { return }
+        activationRetry = Task { [weak self] in
+            for delay in Self.activationRetryDelays {
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                guard let self, !Task.isCancelled, !self.entitlementStore.hasSubscriptionAccess else { return }
+                await self.purchaseCoordinator.reconcileUnfinishedTransactions()
+                await self.entitlementStore.refresh()
+            }
+            self?.activationRetry = nil
+        }
+    }
+
     /// Map a `PurchaseError` to the alert state. Centralised so both
     /// `purchase()` and `restorePurchases()` route through the same
     /// translation; `context` decides whether the alert's "Try Again"
@@ -264,6 +283,7 @@ final class PaywallHostViewModel {
             activeAlert = PurchaseAlert(kind: .pendingApproval, context: context)
         case .deliveryPending:
             activeAlert = PurchaseAlert(kind: .deliveryPending, context: context)
+            startActivationRetries()
         case .accountMismatch:
             logger.error("Purchase blocked by account mismatch.")
             activeAlert = PurchaseAlert(kind: .accountMismatch, context: context)
@@ -329,6 +349,12 @@ final class PaywallHostViewModel {
     // MARK: - Computed Properties
 
     var hasProAccess: Bool { entitlementStore.hasSubscriptionAccess }
+
+    /// The maps gate shares the GENERATION_LIMIT_HIT placement for decoding
+    /// compatibility, but must not show the AI-preview card.
+    var isMapsDecision: Bool {
+        decision.triggerReason.localizedCaseInsensitiveContains("map")
+    }
 
     var displayHeadline: String {
         if placement == .loginOffer { return decision.headline }

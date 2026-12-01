@@ -14,13 +14,23 @@ struct PaywallHostView: View {
 
     /// Callback fired when the purchase succeeds and the paywall should dismiss.
     var onPurchaseComplete: (() -> Void)?
+    /// Called on every close path. Needed when the paywall is presented from
+    /// UIKit over another modal, where SwiftUI's `dismiss` may not apply.
+    var onClose: (() -> Void)?
 
     init(
         decision: PaywallDecision,
-        onPurchaseComplete: (() -> Void)? = nil
+        onPurchaseComplete: (() -> Void)? = nil,
+        onClose: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: PaywallHostViewModel(decision: decision))
         self.onPurchaseComplete = onPurchaseComplete
+        self.onClose = onClose
+    }
+
+    private func close() {
+        onClose?()
+        dismiss()
     }
 
     /// Preview-only initializer that accepts a pre-built view model.
@@ -41,7 +51,7 @@ struct PaywallHostView: View {
 
                     if viewModel.placement == .loginOffer {
                         Button(viewModel.decision.secondaryCtaTitle ?? "Not now") {
-                            dismiss()
+                            close()
                         }
                         .font(TypographyTokens.headline)
                         .foregroundStyle(ColorTokens.primaryOrange)
@@ -55,6 +65,8 @@ struct PaywallHostView: View {
                         // free workspace access available outside this action.
                         StarterCreditsExhaustedCard(
                             isVisible: viewModel.decision.placement == .generationLimitHit
+                                && !viewModel.isMapsDecision,
+                            showsTrialOffer: viewModel.isEligibleForTrial == true
                         )
 
                         // Tier + period picker.
@@ -94,7 +106,7 @@ struct PaywallHostView: View {
                                 Task { await viewModel.purchase() }
                             },
                             onContinueFree: {
-                                dismiss()
+                                close()
                             },
                             onRestore: {
                                 Task { await viewModel.restorePurchases() }
@@ -118,7 +130,7 @@ struct PaywallHostView: View {
         .onChange(of: viewModel.purchaseSucceeded) { _, succeeded in
             if succeeded {
                 onPurchaseComplete?()
-                dismiss()
+                close()
             }
         }
         .onChange(of: viewModel.hasProAccess) { _, hasAccess in
@@ -126,7 +138,7 @@ struct PaywallHostView: View {
             // transaction listener after the initial purchase call returns.
             if hasAccess {
                 onPurchaseComplete?()
-                dismiss()
+                close()
             }
         }
         .alert(
@@ -208,7 +220,7 @@ struct PaywallHostView: View {
             HStack {
                 Spacer()
                 Button {
-                    dismiss()
+                    close()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .bold))

@@ -2,7 +2,7 @@ import { prisma } from "../../config/database";
 import type { Prisma } from '@prisma/client';
 import { PaywallError, AuthenticationError } from "../../lib/errors";
 import { invalidateCache, CacheKeys } from "../../config/redis";
-import { hasEffectiveProAccess } from "../../lib/entitlement-access";
+import { effectiveSubscriptionStatus, hasEffectiveProAccess } from "../../lib/entitlement-access";
 import { readAccessEntitlement } from "../../lib/account-trial";
 import {
   checkUsageLimit,
@@ -98,6 +98,24 @@ function buildSubscribeNoTrialPaywall(metric: UsageMetric) {
   };
 }
 
+function buildBillingRetryPaywall(metric: UsageMetric) {
+  return {
+    ...buildSubscribeNoTrialPaywall(metric),
+    headline: "Update Your Payment Method",
+    subheadline: "Pro is paused because your last subscription payment did not go through. Update your payment method in your Apple Account to restore access. Your projects and manual tools remain available.",
+  };
+}
+
+/** Plain-language time until a usage window reopens (the client shows this text as-is). */
+export function describeReopen(resetAt: Date, now: Date = new Date()): string {
+  const minutes = Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 60_000));
+  if (minutes < 60) return "in under an hour";
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in about ${hours} hour${hours === 1 ? "" : "s"}`;
+  const days = Math.round(hours / 24);
+  return `in about ${days} day${days === 1 ? "" : "s"}`;
+}
+
 function buildUsageLimitPaywall(
   metric: UsageMetric,
   result: Extract<LimitCheckResult, { allowed: false }>,
@@ -117,7 +135,7 @@ function buildUsageLimitPaywall(
     trigger_reason: `${windowLabel} ${metric.toLowerCase()} cap reached`,
     blocking: true,
     headline: `You've Hit Your ${windowLabel === "daily" ? "Daily" : windowLabel === "weekly" ? "Weekly" : "Monthly"} Limit`,
-    subheadline: `You've used all ${result.cap} ${noun} ${niceWindow}. Capacity reopens at ${result.resetAt.toISOString()}.`,
+    subheadline: `You've used all ${result.cap} ${noun} ${niceWindow}. More become available ${describeReopen(result.resetAt)}.`,
     primary_cta_title: "OK",
     secondary_cta_title: null,
     show_continue_free: false,
@@ -181,7 +199,9 @@ export async function gateAIAction(
         "AI features require an active subscription.",
         isTrialEligible(entitlement)
           ? buildTrialOfferPaywall(opts.metric)
-          : buildSubscribeNoTrialPaywall(opts.metric),
+          : effectiveSubscriptionStatus(entitlement) === "BILLING_RETRY"
+            ? buildBillingRetryPaywall(opts.metric)
+            : buildSubscribeNoTrialPaywall(opts.metric),
       );
     }
     const event = await tx.usageEvent.create({

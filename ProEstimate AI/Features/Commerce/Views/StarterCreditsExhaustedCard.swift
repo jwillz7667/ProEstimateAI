@@ -4,6 +4,9 @@ import SwiftUI
 /// exhausted credits or started an Apple trial automatically.
 struct StarterCreditsExhaustedCard: View {
     var isVisible: Bool
+    /// True only once StoreKit confirms this Apple Account can still use the
+    /// introductory free trial; otherwise the card makes no trial claim.
+    var showsTrialOffer: Bool = false
 
     var body: some View {
         if isVisible {
@@ -23,7 +26,9 @@ struct StarterCreditsExhaustedCard: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(ColorTokens.primaryText)
 
-                    Text("Start an eligible seven-day trial or subscribe. Your basic workspace stays free.")
+                    Text(showsTrialOffer
+                         ? "Start your seven-day free trial or subscribe. Your basic workspace stays free."
+                         : "Subscribe to Pro for AI previews. Your basic workspace stays free.")
                         .font(TypographyTokens.footnote)
                         .foregroundStyle(ColorTokens.secondaryText)
                 }

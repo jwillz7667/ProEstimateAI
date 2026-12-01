@@ -10,6 +10,7 @@ import SwiftUI
 /// exactly once — from Skip, from the offer page's continue-free path,
 /// or after the trial paywall closes.
 struct OnboardingFlowView: View {
+    @Environment(EntitlementStore.self) private var entitlementStore
     @State private var viewModel = OnboardingViewModel()
     let onComplete: () -> Void
     /// Called when the user taps "Continue" on the offer page. They have
@@ -65,6 +66,14 @@ struct OnboardingFlowView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        // Subscribers (including the App Review account) never see the
+        // plans pitch: reaching it, by tap or swipe, finishes onboarding.
+        .onChange(of: viewModel.currentPage) { _, page in
+            if page == .offer, entitlementStore.hasProAccess { complete() }
+        }
+        .onChange(of: entitlementStore.hasProAccess) { _, hasAccess in
+            if hasAccess, viewModel.currentPage == .offer { complete() }
+        }
     }
 
     // MARK: - Actions

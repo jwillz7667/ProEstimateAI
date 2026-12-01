@@ -595,7 +595,7 @@ final class ProjectCreationViewModel {
             pendingGeneration = generation
         } catch let APIError.paywall(decision) {
             pipelinePaywall = decision
-            pipelineStage = .failed("Your project is saved. Restore or subscribe to use AI, or open it to continue manually.")
+            pipelineStage = .failed(Self.paywallFailureMessage(for: decision))
             return
         } catch {
             // Generation failed to start. Surface the error but treat
@@ -758,7 +758,7 @@ final class ProjectCreationViewModel {
             await pollGeneration(initial: generation)
         } catch let APIError.paywall(decision) {
             pipelinePaywall = decision
-            pipelineStage = .failed("Your project is saved. Restore or subscribe to use AI, or open it to continue manually.")
+            pipelineStage = .failed(Self.paywallFailureMessage(for: decision))
         } catch {
             pipelineError = error.localizedDescription
             pipelineStage = .failed(error.localizedDescription)
@@ -818,5 +818,15 @@ private struct AssetUploadBody: Encodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case url
         case assetType = "asset_type"
+    }
+}
+
+extension ProjectCreationViewModel {
+    /// Subscribers who reach a plan limit must not be told to subscribe.
+    static func paywallFailureMessage(for decision: PaywallDecision) -> String {
+        if decision.placement.isUsageLimit {
+            return "Your project is saved. You've reached your AI limit for now; open the project to continue manually."
+        }
+        return "Your project is saved. Restore or subscribe to use AI, or open it to continue manually."
     }
 }

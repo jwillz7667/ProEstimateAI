@@ -163,7 +163,7 @@ export function toEntitlementSnapshotDto(
   if (effectiveStatus === 'GRACE_PERIOD') {
     billingWarning = 'Your subscription payment failed. Please update your payment method to avoid losing access.';
   } else if (effectiveStatus === 'BILLING_RETRY') {
-    billingWarning = 'We are retrying your subscription payment. Please ensure your payment method is up to date.';
+    billingWarning = 'Pro is paused because your subscription payment did not go through. Update your payment method in your Apple Account to restore access.';
   } else if (effectiveStatus === 'CANCELED_ACTIVE') {
     billingWarning = 'Your subscription has been canceled and will expire at the end of the current billing period.';
   } else if (effectiveStatus === 'EXPIRED') {
@@ -174,7 +174,8 @@ export function toEntitlementSnapshotDto(
 
   return {
     subscription_state: effectiveStatus,
-    current_plan_code: planCode,
+    // A lapsed account is on Free; labels must not keep showing "Pro Monthly".
+    current_plan_code: hasPaidAccess ? planCode : 'FREE_STARTER',
     feature_flags: flags,
     usage: usageDtos,
     renewal_date: entitlement.renewalDate ? entitlement.renewalDate.toISOString() : null,

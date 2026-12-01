@@ -23,6 +23,13 @@ final class PaywallPresenter {
     var activeDecision: PaywallDecision?
     var activeLimitNotice: PaywallDecision?
 
+    /// Set by the app. Presents the decision over the front-most sheet or
+    /// full-screen flow and returns true, or returns false when only the root
+    /// screen is showing (the root then presents `activeDecision`). The root
+    /// sheet cannot appear while another modal is up, so without this a Pro
+    /// tap inside a sheet did nothing. Nil in tests.
+    var presentOverModal: ((PaywallDecision) -> Bool)?
+
     private var entitlementStore: EntitlementStore?
     private var offeredLoginSession: UUID?
     private let logger = Logger(subsystem: AppConstants.bundleID, category: "PaywallPresenter")
@@ -50,8 +57,15 @@ final class PaywallPresenter {
     /// Present a paywall, unless the current user already has Pro access.
     func present(_ decision: PaywallDecision) {
         if decision.placement.isUsageLimit {
+            if activeDecision == nil, presentOverModal?(decision) == true { return }
             activeLimitNotice = decision
             return
+        }
+        if let entitlementStore, entitlementStore.hasProAccess, decision.blocking {
+            // The server refused a Pro action for someone the app believes is
+            // subscribed, so the local snapshot is stale (access ended while
+            // the app was open). Re-read it so Pro badges and gates update.
+            Task { await entitlementStore.refresh() }
         }
         if let entitlementStore, entitlementStore.hasProAccess, !entitlementStore.isAccountTrial, !decision.blocking {
             let placement = decision.placement.rawValue
@@ -59,6 +73,8 @@ final class PaywallPresenter {
             logger.info("Paywall suppressed for active subscriber. placement=\(placement) state=\(state)")
             return
         }
+        // Already showing the root paywall: update it rather than stacking.
+        if activeDecision == nil, presentOverModal?(decision) == true { return }
         activeDecision = decision
     }
 

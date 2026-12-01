@@ -251,7 +251,12 @@ function deriveSignedState(
   existing?: Pick<UserEntitlement,
     "isAutoRenewEnabled" | "status" | "gracePeriodEndsAt" | "latestTransactionId"> | null,
 ) {
-  const existingAutoRenew = existing?.isAutoRenewEnabled;
+  // Only the same transaction inherits the stored auto-renew flag. A new
+  // purchase or renewal is renewing unless Apple's renewal info says otherwise;
+  // inheriting "false" from an earlier cancellation mislabels a resubscriber.
+  const existingAutoRenew = existing?.latestTransactionId === payload.transactionId
+    ? existing.isAutoRenewEnabled
+    : notification ? existing?.isAutoRenewEnabled : true;
   const expiresAt = new Date(payload.expiresDate!);
   const now = Date.now();
   const isTrial = payload.offerType === 1 && payload.offerDiscountType === "FREE_TRIAL";
@@ -411,7 +416,11 @@ async function applyVerifiedTransaction(
   const previousPeriod = current?.startsAt &&
     payload.purchaseDate < current.startsAt.getTime() &&
     payload.transactionId !== current.latestTransactionId;
-  const stale = Boolean(previousPeriod || appleSignedDate < latestDate || payload.isUpgraded);
+  // The App Review demo grant is provisioned by us, not Apple. A sandbox
+  // purchase or restore on the reviewer's device must not replace it with a
+  // short-lived sandbox subscription that then expires mid-review.
+  const reviewGrant = current?.status === "ADMIN_OVERRIDE" && current.source === "APP_REVIEW_DEMO";
+  const stale = Boolean(reviewGrant || previousPeriod || appleSignedDate < latestDate || payload.isUpgraded);
   const state = deriveSignedState(payload, notification, current);
   if (!stale) await assertSubscriptionOwnership(transaction, userId, payload.originalTransactionId);
 
