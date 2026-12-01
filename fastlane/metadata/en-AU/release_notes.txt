@@ -1,9 +1,8 @@
-A clearer Home and a simpler project workflow.
+Fixes and reliability improvements.
 
-• Start a project from one clear action and return to recent work with readable status.
-• Set up most projects in two steps, with optional details tucked away until you need them.
-• Create manual estimates directly, review saved line items and edit draft quantities, prices, markup and tax.
-• Keep estimate review separate from PDF export, proposal sharing and invoicing.
-• More useful layouts on iPhone and iPad, with improved loading and error handling.
+• Change orders now load correctly.
+• Projects and clients with many estimates or proposals now show all of them.
+• AI estimates get more time to finish on slow connections instead of failing while still being prepared.
+• Smoother onboarding and Settings navigation.
 
-Eligible new subscribers can try Pro free for seven days through the App Store. Skip the login offer to explore. Basic project access and manual estimates stay free.
+Eligible new subscribers can try Pro free for seven days through the App Store. Basic project access and manual estimates stay free.

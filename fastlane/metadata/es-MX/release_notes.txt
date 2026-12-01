@@ -1,9 +1,8 @@
-Una pantalla de inicio más clara y un flujo de proyectos más sencillo.
+Correcciones y mejoras de confiabilidad.
 
-• Inicia un proyecto con una acción principal y retoma el trabajo reciente con estados fáciles de leer.
-• Configura la mayoría de los proyectos en dos pasos, con los detalles opcionales disponibles cuando los necesites.
-• Crea presupuestos manuales, revisa sus partidas y edita cantidades, precios, margen e impuestos en los borradores.
-• Revisa los presupuestos por separado de la exportación de PDF, las propuestas y la facturación.
-• Diseño más útil en iPhone y iPad, con mejoras en la carga y la gestión de errores.
+• Las órdenes de cambio vuelven a cargarse correctamente.
+• Los proyectos y clientes con muchas cotizaciones o propuestas ahora las muestran todas.
+• Las cotizaciones con IA tienen más tiempo para completarse con conexiones lentas, en lugar de fallar mientras se preparan.
+• Navegación más fluida en la bienvenida y en Ajustes.
 
-Los nuevos suscriptores que cumplan los requisitos pueden probar Pro gratis durante siete días en el App Store. Puedes omitir la oferta al iniciar sesión. El acceso básico y los presupuestos manuales siguen gratis.
+Los nuevos suscriptores que cumplan los requisitos pueden probar Pro gratis durante siete días en el App Store. El acceso básico y las cotizaciones manuales siguen gratis.
