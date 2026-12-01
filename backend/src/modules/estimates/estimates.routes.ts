@@ -19,6 +19,7 @@ import { convertFromEstimateHandler } from '../invoices/invoices.controller';
 import { convertEstimateToInvoiceSchema } from '../invoices/invoices.validators';
 import estimateLineItemNestedRoutes from '../estimate-line-items/estimate-line-items.nested.routes';
 import estimateExportsNestedRoutes from '../estimate-exports/estimate-exports.nested.routes';
+import { aiEstimateDailyLimit } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
 
@@ -29,7 +30,7 @@ function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => P
 router.get('/', asyncHandler(listHandler));
 // `POST /v1/estimates/generate` must appear before `:id` to avoid the id
 // param swallowing the literal "generate" path segment.
-router.post('/generate', validate(generateEstimateSchema), asyncHandler(generateHandler));
+router.post('/generate', validate(generateEstimateSchema), aiEstimateDailyLimit, asyncHandler(generateHandler));
 router.get('/:id', asyncHandler(getByIdHandler));
 router.post('/', validate(createEstimateSchema), asyncHandler(createHandler));
 router.patch('/:id', validate(updateEstimateSchema), asyncHandler(updateHandler));

@@ -20,6 +20,19 @@ const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const RATE_LIMIT_MAX = 20;
 const hits = new Map<string, { count: number; resetAt: number }>();
 
+/// Hard ceiling on DeepSeek calls per day across all visitors, so a spoofed
+/// or distributed flood costs a bounded amount. Override with
+/// SUPPORT_CHAT_DAILY_MAX.
+const GLOBAL_DAILY_MAX = Number(process.env.SUPPORT_CHAT_DAILY_MAX) || 1000;
+let globalDay = "";
+let globalCount = 0;
+
+const ALLOWED_ORIGINS = new Set([
+  "https://proestimateai.com",
+  "https://www.proestimateai.com",
+  "http://localhost:3000",
+]);
+
 const SYSTEM_PROMPT = `You are the customer support assistant for ProEstimate AI, an iOS app for home-remodel contractors and homeowners.
 
 Core product (what the app actually does — do not promise features that aren't in this list):
@@ -32,7 +45,7 @@ Core product (what the app actually does — do not promise features that aren't
 
 Pricing / plans:
 - Free tier: manual project creation, viewing saved work, and manual estimating tools. AI previews, AI-generated estimates and material/labor suggestions require an active Apple trial or paid Pro subscription. Historical credits alone never unlock AI. Quote exports, invoices, branding, and approval links also require Pro.
-- Pro: manual project creation, 20 AI preview generations, 20 AI-generated estimates, and 50 quote exports per rolling 30-day period. Daily and weekly limits also apply. Includes branded PDFs (no watermark), invoice creation, and client approval links. Monthly or annual; eligible new subscribers can start a 3-day free trial on either plan. Apple allows one introductory offer per subscription group. Refer users to the App Store for final prices and eligibility. Premium subscriptions are no longer offered.
+- Pro: manual project creation, 20 AI preview generations, 20 AI-generated estimates, and 50 quote exports per rolling 30-day period. Daily and weekly limits also apply. Includes branded PDFs (no watermark), invoice creation, and client approval links. Monthly or annual; eligible new subscribers can start a 7-day free trial on either plan through the App Store. Apple allows one introductory offer per subscription group. Refer users to the App Store for final prices and eligibility. Premium subscriptions are no longer offered.
 - Subscriptions are billed through the Apple App Store. Cancellation is via iOS Settings → Apple ID → Subscriptions.
 
 Account management:
@@ -83,15 +96,34 @@ function sanitize(messages: IncomingMessage[]): ValidMessage[] {
 }
 
 function pickClientIp(req: NextRequest): string {
+  // The left of X-Forwarded-For is whatever the caller sent; the right-most
+  // entry is the one our hosting proxy appended, so only that is trusted.
   const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0]!.trim();
-  const vercelIp = req.headers.get("x-real-ip");
-  if (vercelIp) return vercelIp;
+  if (xff) {
+    const hops = xff.split(",").map((part) => part.trim()).filter(Boolean);
+    if (hops.length > 0) return hops[hops.length - 1]!;
+  }
+  const realIp = req.headers.get("x-real-ip");
+  if (realIp) return realIp;
   return "unknown";
+}
+
+function takeGlobalBudget(): boolean {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== globalDay) {
+    globalDay = today;
+    globalCount = 0;
+  }
+  if (globalCount >= GLOBAL_DAILY_MAX) return false;
+  globalCount += 1;
+  return true;
 }
 
 function hitRateLimit(ip: string): { allowed: boolean; retryInSec?: number } {
   const now = Date.now();
+  if (hits.size > 10_000) {
+    for (const [key, value] of hits) if (value.resetAt < now) hits.delete(key);
+  }
   const entry = hits.get(ip);
   if (!entry || entry.resetAt < now) {
     hits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
@@ -114,6 +146,11 @@ export async function POST(req: NextRequest) {
       "The support assistant is temporarily unavailable. Please email support@proestimateai.com.",
       { status: 503 },
     );
+  }
+
+  const origin = req.headers.get("origin");
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return new Response("Forbidden.", { status: 403 });
   }
 
   const ip = pickClientIp(req);
@@ -151,6 +188,13 @@ export async function POST(req: NextRequest) {
   }
 
   const unavailable = "The assistant is temporarily unavailable. Please try again or email support@proestimateai.com.";
+  if (!takeGlobalBudget()) {
+    return new Response(
+      "The support assistant is busy right now. Please email support@proestimateai.com.",
+      { status: 503 },
+    );
+  }
+
   let upstream: Response;
   try {
     upstream = await fetch(DEEPSEEK_ENDPOINT, {

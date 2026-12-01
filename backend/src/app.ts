@@ -74,8 +74,6 @@ import commerceRoutes from "./modules/commerce/commerce.routes";
 import commerceWebhookRoutes from "./modules/commerce/commerce-webhook.routes";
 import usageRoutes from "./modules/usage/usage.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
-import contractorsRoutes from "./modules/contractors/contractors.routes";
-import materialsPricingRoutes from "./modules/materials-pricing/materials-pricing.routes";
 import adminRoutes from "./modules/admin/admin.routes";
 import estimateLibraryRoutes from "./modules/estimate-library/estimate-library.routes";
 import { changeOrderRoutes } from "./modules/change-orders/change-orders.routes";
@@ -268,8 +266,9 @@ export function createApp() {
   v1.use("/commerce", requireAuth, commerceRoutes);
   v1.use("/usage", requireAuth, usageRoutes);
   v1.use("/dashboard", requireAuth, dashboardRoutes);
-  v1.use("/contractors", requireAuth, contractorsRoutes);
-  v1.use("/materials-pricing", requireAuth, materialsPricingRoutes);
+  // /contractors (Google Places) and /materials-pricing (SerpAPI) are not
+  // mounted: no client calls them, and they spent paid API quota for any
+  // signed-in account, including free ones.
   // Property maps: address geocoding, lawn polygon area, roof scouting via
   // Solar API, and a static-map proxy so GOOGLE_MAPS_API_KEY stays server
   // side. Auth required — these calls hit billable Google APIs.

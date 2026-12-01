@@ -159,3 +159,10 @@ describe('explicit approved contract amendments',()=>{
   await expect(prisma.creditAllocation.update({where:{id:allocation.id},data:{amount:1}})).rejects.toThrow();
  });
 });
+
+it('refuses to email an invoice once the account no longer has Pro', async () => {
+  const t = await fixture();
+  await prisma.userEntitlement.update({ where: { userId: t.user.id }, data: { status: 'EXPIRED', renewalDate: new Date(Date.now() - 86400000) } });
+  await expect(invoices.send(t.invoice!.id, t.company.id, t.user.id)).rejects.toMatchObject({ statusCode: 402 });
+  expect((await prisma.invoice.findUniqueOrThrow({ where: { id: t.invoice!.id } })).sentAt).toBeNull();
+});

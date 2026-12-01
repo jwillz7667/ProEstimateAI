@@ -125,7 +125,7 @@ export default function CTA() {
           variants={fadeInUp}
         >
           Manual project tools are free. AI features require Pro or an eligible
-          three-day App Store trial.
+          seven-day App Store trial.
         </motion.p>
 
         <motion.div

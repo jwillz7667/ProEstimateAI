@@ -144,7 +144,7 @@ export default function TermsOfService() {
 
           <h3>4.3 Free Trial</h3>
           <p>
-            New Pro subscribers may be eligible for a 3-day free trial. The trial
+            New Pro subscribers may be eligible for a 7-day free trial. The trial
             is an Apple App Store introductory offer. If you do not cancel before
             the trial ends, your subscription will automatically convert to a
             paid subscription at the applicable rate.

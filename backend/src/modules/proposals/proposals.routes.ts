@@ -11,6 +11,7 @@ import {
 import { validate } from '../../middleware/validate.middleware';
 import { createProposalSchema, updateProposalSchema, sendProposalSchema } from './proposals.validators';
 import { requireApprovalShareAccess } from '../../middleware/feature-access.middleware';
+import { outboundEmailDailyLimit } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
 
@@ -24,6 +25,6 @@ router.get('/:id/export', asyncHandler(exportPDFHandler));
 router.post('/', validate(createProposalSchema), requireApprovalShareAccess, asyncHandler(createHandler));
 router.patch('/:id', validate(updateProposalSchema), asyncHandler(updateHandler));
 router.delete('/:id', asyncHandler(deleteHandler));
-router.post('/:id/send', validate(sendProposalSchema), requireApprovalShareAccess, asyncHandler(sendHandler));
+router.post('/:id/send', validate(sendProposalSchema), requireApprovalShareAccess, outboundEmailDailyLimit, asyncHandler(sendHandler));
 
 export default router;

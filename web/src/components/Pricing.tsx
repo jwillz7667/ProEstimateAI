@@ -80,7 +80,7 @@ export default function Pricing() {
           </h2>
           <p className="mt-5 text-lg leading-8 text-pretty text-ink-500">
             Keep manual project tools free. Eligible subscribers can try Pro for
-            three days, with AI previews, estimates and clear usage limits.
+            seven days, with AI previews, estimates and clear usage limits.
           </p>
         </div>
 
@@ -210,7 +210,7 @@ export default function Pricing() {
           style={{ maxWidth: "28rem" }}
         >
           Subscriptions auto-renew until canceled. Manage from your Apple ID
-          settings. 3-day free trial offered to eligible new Pro subscribers.
+          settings. 7-day free trial offered to eligible new Pro subscribers.
           Daily and weekly usage limits also apply. App Store pricing is final.
         </p>
       </div>

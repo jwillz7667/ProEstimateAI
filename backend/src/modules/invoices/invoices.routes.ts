@@ -13,6 +13,7 @@ import { createInvoiceSchema, updateInvoiceSchema } from './invoices.validators'
 import invoiceLineItemNestedRoutes from '../invoice-line-items/invoice-line-items.nested.routes';
 import { invoiceFinanceRoutes } from '../invoice-finance/invoice-finance.routes';
 import { invoiceCheckoutPrivateRoutes } from '../invoice-checkout/invoice-checkout.routes';
+import { outboundEmailDailyLimit } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.get('/:id', asyncHandler(getByIdHandler));
 router.get('/:id/export', asyncHandler(exportPDFHandler));
 router.post('/', validate(createInvoiceSchema), asyncHandler(createHandler));
 router.patch('/:id', validate(updateInvoiceSchema), asyncHandler(updateHandler));
-router.post('/:id/send', asyncHandler(sendHandler));
+router.post('/:id/send', outboundEmailDailyLimit, asyncHandler(sendHandler));
 router.delete('/:id', asyncHandler(deleteHandler));
 
 // Nested line items: /v1/invoices/:invoiceId/line-items

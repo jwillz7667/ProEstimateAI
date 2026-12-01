@@ -45,7 +45,7 @@ const faqs: Array<{ q: string; a: string }> = [
   },
   {
     q: "How much is Pro and how do I subscribe?",
-    a: "Pro is available monthly or annually through the App Store. Check the App Store for current pricing and introductory-offer eligibility. Eligible new subscribers can start a 3-day free trial on monthly or annual Pro. Manage or cancel anytime from iOS Settings → Apple ID → Subscriptions.",
+    a: "Pro is available monthly or annually through the App Store. Check the App Store for current pricing and introductory-offer eligibility. Eligible new subscribers can start a 7-day free trial on monthly or annual Pro. Manage or cancel anytime from iOS Settings → Apple ID → Subscriptions.",
   },
   {
     q: "Can I use my own company branding on estimates?",

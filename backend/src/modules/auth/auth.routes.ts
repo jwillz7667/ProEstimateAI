@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validate } from "../../middleware/validate.middleware";
-import { authRateLimit } from "../../middleware/rate-limit.middleware";
+import { authRateLimit, passwordResetEmailLimit } from "../../middleware/rate-limit.middleware";
 import {
   signupSchema,
   loginSchema,
@@ -43,6 +43,7 @@ router.post(
   "/forgot-password",
   authRateLimit,
   validate(forgotPasswordSchema),
+  passwordResetEmailLimit,
   forgotPasswordHandler,
 );
 router.post(

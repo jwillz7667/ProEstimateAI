@@ -13,9 +13,12 @@ import {
   roofScoutingSchema,
   staticMapQuerySchema,
 } from "./maps.validators";
+import { mapsDailyLimit } from '../../middleware/rate-limit.middleware';
 
 const router = Router();
 router.use(requireMapsAccess);
+// After the paywall check, so free accounts get 402 without spending quota.
+router.use(mapsDailyLimit);
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,

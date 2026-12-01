@@ -556,6 +556,9 @@ export async function send(
   companyId: string,
   userId: string,
 ) {
+  // Sending emails the client, so it needs the same Pro access as creating an
+  // invoice; otherwise an invoice made during a trial is a free email relay.
+  await assertCanCreateInvoice(userId);
   const updated = await prisma.$transaction(async (tx) => {
     const contract = await lockContractForInvoice(tx, invoiceId, companyId);
     const rows = await tx.$queryRaw<
