@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { EntitlementStatus } from '@prisma/client';
 import { prisma } from '../../src/config/database';
+import { env } from '../../src/config/env';
 import { bootstrapCatalog } from '../../src/lib/catalog-bootstrap';
 import { ensureAccountTrial, readAccessEntitlement } from '../../src/lib/account-trial';
 import { getEffectiveEntitlement, handleAppStoreWebhook } from '../../src/modules/commerce/commerce.service';
@@ -11,6 +12,7 @@ import { assertFollowUpAccess } from '../../src/modules/follow-ups/follow-ups.ta
 import { buildAppleTransactionInfo, buildDecodedNotification, resetCommerceTables } from './helpers';
 
 beforeEach(async () => { await resetCommerceTables(); await bootstrapCatalog(prisma); });
+afterEach(() => { env.ACCOUNT_TRIAL_ENABLED = false; });
 
 async function account(status: EntitlementStatus = 'FREE') {
   const company = await prisma.company.create({ data: { name: 'Seven-day trial regression' } });
@@ -29,7 +31,50 @@ async function account(status: EntitlementStatus = 'FREE') {
   return { user, company, entitlement };
 }
 
-describe('seven-day account trial', () => {
+describe('account trial switched off (default)', () => {
+  it('is off unless ACCOUNT_TRIAL_ENABLED is set', () => {
+    expect(env.ACCOUNT_TRIAL_ENABLED).toBe(false);
+  });
+
+  it('gives a brand-new account a FREE entitlement with no trial and no AI', async () => {
+    const company = await prisma.company.create({ data: { name: 'No trial' } });
+    const user = await prisma.user.create({ data: {
+      companyId: company.id, email: `${randomUUID()}@example.test`, fullName: 'New user', role: 'OWNER',
+    } });
+    const snapshot = await getEffectiveEntitlement(user.id, company.id);
+    expect(snapshot.subscription_state).toBe('FREE');
+    expect(snapshot.source).not.toBe('ACCOUNT_TRIAL');
+    const saved = await prisma.userEntitlement.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(saved.accountTrialStartedAt).toBeNull();
+    await expect(gateAIAction({ userId: user.id, companyId: company.id, metric: 'AI_GENERATION' }))
+      .rejects.toMatchObject({ statusCode: 402 });
+    await expect(gateAIAction({ userId: user.id, companyId: company.id, metric: 'ESTIMATE_GENERATED' }))
+      .rejects.toMatchObject({ statusCode: 402 });
+    // Manual work stays free.
+    await expect(gateAIAction({ userId: user.id, companyId: company.id, metric: 'PROJECT_CREATED' })).resolves.toBeUndefined();
+  });
+
+  it('ends a trial that was already running when the switch was turned off', async () => {
+    const t = await account();
+    await prisma.userEntitlement.update({ where: { userId: t.user.id }, data: {
+      accountTrialStartedAt: new Date(Date.now() - 86_400_000),
+      accountTrialEndsAt: new Date(Date.now() + 6 * 86_400_000),
+    } });
+    expect((await readAccessEntitlement(t.user.id, t.company.id))?.status).toBe('FREE');
+    await expect(gateAIAction({ userId: t.user.id, companyId: t.company.id, metric: 'AI_GENERATION' }))
+      .rejects.toMatchObject({ statusCode: 402 });
+  });
+
+  it('still gives paying subscribers AI', async () => {
+    const t = await account('PRO_ACTIVE');
+    await expect(gateAIAction({ userId: t.user.id, companyId: t.company.id, metric: 'AI_GENERATION' }))
+      .resolves.not.toThrow();
+  });
+});
+
+describe('seven-day account trial (ACCOUNT_TRIAL_ENABLED=true)', () => {
+  beforeEach(() => { env.ACCOUNT_TRIAL_ENABLED = true; });
+
   it('grants all seven days once under concurrent first-login refreshes without overwriting Apple state', async () => {
     const t = await account();
     const snapshots = await Promise.all(Array.from({ length: 6 }, () => getEffectiveEntitlement(t.user.id, t.company.id)));

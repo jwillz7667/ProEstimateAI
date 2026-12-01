@@ -31,6 +31,10 @@ const envSchema = z.object({
   STRIPE_API_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   STRIPE_PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
+  // The no-purchase 7-day account trial. Off by default: free accounts need
+  // no payment method or email verification, so the trial was farmed with
+  // throwaway accounts. Apple's own introductory offer is unaffected.
+  ACCOUNT_TRIAL_ENABLED: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   RESEND_FROM_EMAIL: z
     .string()
     .default("ProEstimate AI <noreply@proestimateai.com>"),

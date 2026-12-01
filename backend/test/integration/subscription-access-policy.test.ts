@@ -89,14 +89,14 @@ describe('subscription-only AI and free basic access', () => {
     },
   );
 
-  it('backfills a missing legacy entitlement with a seven-day trial and retains basic tools', async () => {
+  it('backfills a missing legacy entitlement as FREE (no account trial) and retains basic tools', async () => {
     const t = await account();
     await prisma.userEntitlement.delete({ where: { userId: t.user.id } });
     const results = await Promise.all(Array.from({ length: 5 }, () => getEffectiveEntitlement(t.user.id, t.company.id)));
-    expect(results.every((snapshot) => snapshot.subscription_state === 'TRIAL_ACTIVE' && snapshot.source === 'ACCOUNT_TRIAL')).toBe(true);
+    expect(results.every((snapshot) => snapshot.subscription_state === 'FREE' && snapshot.source !== 'ACCOUNT_TRIAL')).toBe(true);
     expect(await prisma.userEntitlement.count({ where: { userId: t.user.id } })).toBe(1);
     expect((await t.request('/projects', 'POST', { title: 'Legacy manual', ai_preview_enabled: false })).status).toBe(201);
-    await expect(gateAIAction({ userId: t.user.id, companyId: t.company.id, metric: 'AI_GENERATION' })).resolves.toBeDefined();
+    await expect(gateAIAction({ userId: t.user.id, companyId: t.company.id, metric: 'AI_GENERATION' })).rejects.toMatchObject({ statusCode: 402 });
   });
 
   it('does not grant unlimited billing rights to an allowlisted admin email', async () => {

@@ -21,7 +21,7 @@ Use ProEstimate for kitchens, bathrooms, flooring, painting, roofing, landscapin
 AI previews and cost suggestions give you a starting point. Review the design, measurements, quantities and local pricing before sharing an estimate.
 
 BASIC TOOLS STAY FREE
-Create an account to organize projects, view your saved work and build estimates manually. Every account includes a one-time seven-day Pro trial with no payment required. After the trial, AI previews, AI-generated estimates and suggestions require an active Pro subscription. The login offer can be skipped; basic tools stay free.
+Create an account to organize projects, view your saved work and build estimates manually. AI previews, AI-generated estimates and suggestions require an active Pro subscription or Apple free trial. The login offer can be skipped; basic tools stay free.
 
 PRO MONTHLY OR ANNUAL
 Pro adds AI-generated estimates, invoicing, custom branding, watermark-free PDF quotes, client approval links and material links in exports.

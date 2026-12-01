@@ -74,7 +74,7 @@ struct OnboardingOfferPage: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(ColorTokens.onDarkPrimary)
 
-                Text("Your account includes a 7-day Pro trial. No payment is required. Explore the plans or continue into your workspace.")
+                Text("Eligible Apple Accounts can start Pro with a 7-day free trial. Explore the plans or continue into your workspace.")
                     .font(TypographyTokens.body)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(ColorTokens.onDarkSecondary)

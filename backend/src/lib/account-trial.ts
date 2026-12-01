@@ -1,5 +1,6 @@
 import type { Plan, Prisma, UserEntitlement } from '@prisma/client';
 import { prisma } from '../config/database';
+import { env } from '../config/env';
 import { AuthenticationError } from './errors';
 import { hasEffectiveProAccess } from './entitlement-access';
 
@@ -16,6 +17,8 @@ export async function readAccessEntitlement(
   const entitlement = await database.userEntitlement.findUnique({ where: { userId }, include: { plan: true } });
   if (!entitlement || (companyId && entitlement.companyId !== companyId)) return null;
   const now = new Date();
+  // Disabling the trial also ends trials already in progress.
+  if (!env.ACCOUNT_TRIAL_ENABLED) return entitlement;
   if (hasEffectiveProAccess(entitlement, now) || !entitlement.accountTrialStartedAt ||
       entitlement.accountTrialStartedAt > now || !entitlement.accountTrialEndsAt || entitlement.accountTrialEndsAt <= now) {
     return entitlement;
@@ -31,7 +34,8 @@ export async function readAccessEntitlement(
   };
 }
 
-/** Start once at first authenticated entitlement refresh, including legacy users.
+/** Start once at first authenticated entitlement refresh, including legacy users,
+ * when ACCOUNT_TRIAL_ENABLED is on.
  * The same User lock used by purchases serializes initial grant/backfill. */
 export async function ensureAccountTrial(userId: string, companyId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -48,6 +52,8 @@ export async function ensureAccountTrial(userId: string, companyId: string): Pro
     });
     const entitlement = await tx.userEntitlement.findUniqueOrThrow({ where: { userId } });
     if (entitlement.companyId !== companyId) throw new AuthenticationError('Account is unavailable');
+    // The FREE row above is still created for every account; only the trial grant is switched.
+    if (!env.ACCOUNT_TRIAL_ENABLED) return;
     if (entitlement.accountTrialStartedAt !== null) return;
     const startedAt = new Date();
     await tx.userEntitlement.update({ where: { userId }, data: {
