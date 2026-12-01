@@ -75,7 +75,7 @@ This one deploy brings:
 - **105s budget on AI estimates.**
 - **The full-audit fixes.** One of them makes change orders load in 1.0.10, which was broken before.
 
-iOS 1.0.10's "No payment is required" text only appears when the server sends an account-trial end date (`PaywallDecision.swift:98-112`), so it disappears without an app update.
+Correction (2026-12-01): the login-offer copy in `PaywallDecision.swift:98-112` only appears when the server sends an account-trial end date, so that one disappears without an app update. The 1.0.10 onboarding page, however, hard-codes "Your account includes a 7-day Pro trial. No payment is required." (`OnboardingOfferPage.swift:77` at `7ad1771`). Only an app update (1.0.11) removes it.
 
 **Check right after deploying:**
 1. Sign up a brand-new test account. `GET /v1/commerce/entitlement` should show FREE.

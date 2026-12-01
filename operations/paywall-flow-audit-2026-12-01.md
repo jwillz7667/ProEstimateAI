@@ -1,5 +1,12 @@
 # Paywall and Trial Flow Audit: ProEstimate AI (1.0.10 live, 1.0.11 in review, backend 4bf8965)
 
+
+> **Status after fixes (2026-12-01).**
+> - **Backend deployed** (`ee0b5bd`, Railway deployment `9a5ad21d`): #8 review grant protected, #12 lapsed plan shows Free, #14 resubscribe shows active, #17 headlines, #18 relative reset time, billing-retry wording. Production smoke test passed.
+> - **iOS 1.0.11 build 19** (replaces build 18 in review): #1 onboarding copy (already in 1.0.11), #2 paywalls over sheets and full-screen flows, #4 invoice send paywall, #5 background re-delivery after an unconfirmed purchase, #6 usage-cap wording for subscribers, #7 first entitlement load retries, #10 subscribers skip the onboarding plans page, #11 trial sentence only when eligible and not on Maps, #13 refresh on paywall close and on a server refusal, #15 login offer skipped when StoreKit already has a subscription.
+> - **Left for the owner:** #3 (which account gets a subscription bought on a second account with the same Apple ID; a money/policy decision) and #16 (ADMIN_EMAILS accounts can use invoices without a subscription; intentional for staff, remove the two `isAdminUser` short-circuits if not wanted).
+> - **Not changed on purpose:** the server's "Try Pro Free for 7 Days" TRIAL_OFFER copy. The app replaces any server trial headline with StoreKit-checked wording (`PaywallHostViewModel.displayHeadline`), so neutral server copy would hide the trial from eligible users.
+
 ## 1. Bottom line
 
 The core gating works in both builds. Apple decides trial eligibility, and price and trial terms come only from StoreKit. Subscribers in every Pro state pass every gate, and expired, revoked and billing-retry users are treated as free.
