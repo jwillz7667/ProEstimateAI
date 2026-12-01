@@ -51,10 +51,11 @@ describe('spend and provider settings', () => {
   }
 
   it('defaults to Nano Banana only, no free account trial, and deepseek-chat', async () => {
-    const env = await load({ IMAGE_PROVIDER_ORDER: undefined, ACCOUNT_TRIAL_ENABLED: undefined, DEEPSEEK_MODEL: undefined });
+    const env = await load({ IMAGE_PROVIDER_ORDER: undefined, ACCOUNT_TRIAL_ENABLED: undefined, DEEPSEEK_MODEL: undefined, GOOGLE_IMAGE_THINKING_LEVEL: undefined });
     expect(env.IMAGE_PROVIDER_ORDER).toEqual(['google', 'piapi']);
     expect(env.ACCOUNT_TRIAL_ENABLED).toBe(false);
     expect(env.DEEPSEEK_MODEL).toBe('deepseek-chat');
+    expect(env.GOOGLE_IMAGE_THINKING_LEVEL).toBe('minimal');
   });
 
   it('parses a custom provider order', async () => {

@@ -15,6 +15,11 @@ const envSchema = z.object({
   // Image providers tried in order for AI previews. Default is Nano Banana
   // only: Google direct, then the same model through PiAPI. Add "fal" to use
   // FLUX.2 Flash as well, e.g. "google,piapi,fal".
+  // Nano Banana 2.1 bills its reasoning ("thinking") tokens. "minimal" cuts a
+  // 1K edit from about $0.049 to $0.036; "default" leaves Google's level.
+  GOOGLE_IMAGE_THINKING_LEVEL: z
+    .enum(["minimal", "low", "medium", "high", "default"])
+    .default("minimal"),
   IMAGE_PROVIDER_ORDER: z
     .string()
     .default("google,piapi")

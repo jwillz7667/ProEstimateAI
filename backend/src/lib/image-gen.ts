@@ -1,10 +1,13 @@
 import {
+  ApiError,
+  type GenerateContentConfig,
   GoogleGenAI,
   HarmBlockThreshold,
   HarmCategory,
   createPartFromBase64,
   createPartFromText,
   createUserContent,
+  ThinkingLevel,
 } from "@google/genai";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
@@ -17,6 +20,14 @@ import {
   QualityTier,
   RecurrenceFrequency,
 } from "./prompts/types";
+
+const GOOGLE_THINKING_LEVELS: Record<typeof env.GOOGLE_IMAGE_THINKING_LEVEL, ThinkingLevel | undefined> = {
+  minimal: ThinkingLevel.MINIMAL,
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+  default: undefined,
+};
 
 /** Upper bound for one Google image request (renders typically take 10-40s). */
 const GOOGLE_IMAGE_TIMEOUT_MS = 90_000;
@@ -270,41 +281,62 @@ async function generatePreviewImageGoogle(
         ])
       : fullPrompt;
 
-    const response = await ai.models.generateContent({
-      model: NANO_BANANA_2_1_MODEL,
-      contents,
-      config: {
-        // A hung call would otherwise block the PiAPI fallback until the
-        // stuck-job reaper (10+ min) fails the generation.
-        abortSignal: AbortSignal.timeout(GOOGLE_IMAGE_TIMEOUT_MS),
-        temperature,
-        topP,
-        maxOutputTokens: 32768,
-        responseModalities: referencePhoto ? ["TEXT", "IMAGE"] : ["IMAGE"],
-        safetySettings: [
-          {
-            category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-            threshold: HarmBlockThreshold.OFF,
-          },
-          {
-            category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-            threshold: HarmBlockThreshold.OFF,
-          },
-          {
-            category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-            threshold: HarmBlockThreshold.OFF,
-          },
-          {
-            category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-            threshold: HarmBlockThreshold.OFF,
-          },
-        ],
-        imageConfig: {
-          ...(aspectRatio ? { aspectRatio } : {}),
-          imageSize: "1K",
+    const thinkingLevel = GOOGLE_THINKING_LEVELS[env.GOOGLE_IMAGE_THINKING_LEVEL];
+    const config = (withThinking: boolean): GenerateContentConfig => ({
+      // A hung call would otherwise block the PiAPI fallback until the
+      // stuck-job reaper (10+ min) fails the generation.
+      abortSignal: AbortSignal.timeout(GOOGLE_IMAGE_TIMEOUT_MS),
+      ...(withThinking && thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+      temperature,
+      topP,
+      maxOutputTokens: 32768,
+      responseModalities: referencePhoto ? ["TEXT", "IMAGE"] : ["IMAGE"],
+      safetySettings: [
+        {
+          category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+          threshold: HarmBlockThreshold.OFF,
         },
+        {
+          category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+          threshold: HarmBlockThreshold.OFF,
+        },
+        {
+          category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+          threshold: HarmBlockThreshold.OFF,
+        },
+        {
+          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+          threshold: HarmBlockThreshold.OFF,
+        },
+      ],
+      imageConfig: {
+        ...(aspectRatio ? { aspectRatio } : {}),
+        imageSize: "1K",
       },
     });
+
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: NANO_BANANA_2_1_MODEL,
+        contents,
+        config: config(true),
+      });
+    } catch (err) {
+      // A 400 means the request was rejected before any image was billed. If
+      // the thinking setting is the cause, one retry without it keeps Google
+      // as the provider instead of falling through to PiAPI.
+      if (!(thinkingLevel && err instanceof ApiError && err.status === 400)) throw err;
+      logger.warn(
+        { provider: "google", thinkingLevel, err: err.message.slice(0, 300) },
+        "Google rejected the image request; retrying without a thinking level",
+      );
+      response = await ai.models.generateContent({
+        model: NANO_BANANA_2_1_MODEL,
+        contents,
+        config: config(false),
+      });
+    }
 
     const durationMs = Date.now() - startMs;
     logger.info(

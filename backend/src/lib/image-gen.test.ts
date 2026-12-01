@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
 const mocks = vi.hoisted(() => ({
-  env: { FAL_KEY: undefined as string | undefined, GOOGLE_AI_API_KEY: "google-test" as string | undefined, PIAPI_API_KEY: "piapi-test" as string | undefined, IMAGE_PROVIDER_ORDER: ["google", "piapi"] as string[] },
+  env: { FAL_KEY: undefined as string | undefined, GOOGLE_AI_API_KEY: "google-test" as string | undefined, PIAPI_API_KEY: "piapi-test" as string | undefined, IMAGE_PROVIDER_ORDER: ["google", "piapi"] as string[], GOOGLE_IMAGE_THINKING_LEVEL: "minimal" as string },
   generateContent: vi.fn(),
 }));
 vi.mock("../config/env", () => ({ env: mocks.env }));
 vi.mock("../config/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("@google/genai", () => ({
+  ApiError: class extends Error { status: number; constructor(o: { message: string; status: number }) { super(o.message); this.status = o.status; } },
+  ThinkingLevel: { MINIMAL: "MINIMAL", LOW: "LOW", MEDIUM: "MEDIUM", HIGH: "HIGH" },
   GoogleGenAI: class { models = { generateContent: mocks.generateContent }; },
   HarmBlockThreshold: { OFF: "OFF" },
   HarmCategory: {},
@@ -37,6 +39,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.env.FAL_KEY = undefined;
   mocks.env.IMAGE_PROVIDER_ORDER = ["google", "piapi"];
+  mocks.env.GOOGLE_IMAGE_THINKING_LEVEL = "minimal";
   mocks.env.GOOGLE_AI_API_KEY = "google-test";
   mocks.env.PIAPI_API_KEY = "piapi-test";
   const data = await sharp({ create: { width: 30, height: 40, channels: 3, background: "white" } }).png().toBuffer();
@@ -157,6 +160,30 @@ describe("Google reference framing", () => {
     expect(await generatePreviewImage("Create a concept", context)).toBeNull();
     expect(mocks.generateContent).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Google thinking level", () => {
+  it("asks Nano Banana for minimal thinking by default", async () => {
+    await generatePreviewImage("Repaint", context, source);
+    expect(mocks.generateContent.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingLevel: "MINIMAL" });
+  });
+
+  it("sends no thinking setting when configured as default", async () => {
+    mocks.env.GOOGLE_IMAGE_THINKING_LEVEL = "default";
+    await generatePreviewImage("Repaint", context, source);
+    expect(mocks.generateContent.mock.calls[0][0].config).not.toHaveProperty("thinkingConfig");
+  });
+
+  it("retries once without thinking when Google rejects the request, staying on Google", async () => {
+    const { ApiError } = await import("@google/genai");
+    mocks.generateContent.mockRejectedValueOnce(new (ApiError as unknown as new (o: { message: string; status: number }) => Error)({ message: "thinking_level is not supported", status: 400 }));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await generatePreviewImage("Repaint", context, source))?.base64Data).toBe("result");
+    expect(mocks.generateContent).toHaveBeenCalledTimes(2);
+    expect(mocks.generateContent.mock.calls[1][0].config).not.toHaveProperty("thinkingConfig");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
