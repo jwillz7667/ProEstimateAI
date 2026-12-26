@@ -32,27 +32,28 @@ const TABLE_COL_UNIT = 360;
 const TABLE_COL_RATE = 410;
 const TABLE_COL_TOTAL = 475;
 const TABLE_RIGHT_EDGE = 545;
+const RATE_WIDTH = TABLE_COL_TOTAL - TABLE_COL_RATE - 5;
+const TOTAL_WIDTH = TABLE_RIGHT_EDGE - TABLE_COL_TOTAL;
+const FOOTER_LINE_HEIGHT = 12;
 
 // ─── Helpers ─────────────────────────────────────────────
 
-function formatCurrency(value: number | string | { toNumber?: () => number }): string {
-  const num = typeof value === 'number'
-    ? value
-    : typeof value === 'string'
-      ? parseFloat(value)
-      : typeof value === 'object' && value !== null && 'toNumber' in value
-        ? (value as { toNumber: () => number }).toNumber()
-        : 0;
-  return `$${num.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+type Money = number | string | { toNumber?: () => number };
+
+function formatCurrency(value: Money, currencyCode?: string | null): string {
+  const code = currencyCode?.trim().toUpperCase() || 'USD';
+  const amount = toNumber(value).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (code === 'USD') return `$${amount}`;
+  // Standard PDF fonts cannot represent every currency symbol. Never label an
+  // invalid legacy currency as USD or allow free-form text into a money column.
+  const prefix = /^[A-Z]{3}$/.test(code) ? code : '?';
+  return amount.startsWith('-') ? `-${prefix} ${amount.slice(1)}` : `${prefix} ${amount}`;
 }
 
-function toNumber(value: number | string | { toNumber?: () => number }): number {
+function toNumber(value: Money): number {
   if (typeof value === 'number') return value;
   if (typeof value === 'string') return parseFloat(value) || 0;
-  if (typeof value === 'object' && value !== null && 'toNumber' in value) {
-    return (value as { toNumber: () => number }).toNumber();
-  }
-  return 0;
+  return value?.toNumber?.() ?? 0;
 }
 
 function formatDate(date: Date | null | undefined): string {
@@ -191,21 +192,26 @@ function drawTableHeader(doc: PDFKit.PDFDocument, y: number): number {
   doc.text('Item', TABLE_COL_ITEM + 6, headerY, { width: 250 });
   doc.text('Qty', TABLE_COL_QTY, headerY, { width: 45, align: 'right' });
   doc.text('Unit', TABLE_COL_UNIT, headerY, { width: 45, align: 'center' });
-  doc.text('Rate', TABLE_COL_RATE, headerY, { width: 60, align: 'right' });
-  doc.text('Total', TABLE_COL_TOTAL, headerY, { width: 70, align: 'right' });
+  doc.text('Rate', TABLE_COL_RATE, headerY, { width: RATE_WIDTH, align: 'right' });
+  doc.text('Total', TABLE_COL_TOTAL, headerY, { width: TOTAL_WIDTH, align: 'right' });
 
   return y + 24;
 }
 
-function drawTableRow(doc: PDFKit.PDFDocument, item: TableLineItem, y: number): number {
+function drawTableRow(doc: PDFKit.PDFDocument, item: TableLineItem, y: number, currencyCode?: string | null): number {
   y = ensureSpace(doc, 28, y);
 
   doc.font('Helvetica').fontSize(FONT_BODY).fillColor(COLOR_TEXT);
   doc.text(item.name, TABLE_COL_ITEM + 6, y, { width: 250 });
   doc.text(toNumber(item.quantity).toString(), TABLE_COL_QTY, y, { width: 45, align: 'right' });
   doc.text(item.unit, TABLE_COL_UNIT, y, { width: 45, align: 'center' });
-  doc.text(item.hideUnitCost ? '—' : formatCurrency(item.unitCost), TABLE_COL_RATE, y, { width: 60, align: 'right' });
-  doc.text(formatCurrency(item.lineTotal), TABLE_COL_TOTAL, y, { width: 70, align: 'right' });
+  // Keep the currency code and cents together inside the fixed-width columns.
+  const rate = item.hideUnitCost ? '—' : formatCurrency(item.unitCost, currencyCode);
+  const total = formatCurrency(item.lineTotal, currencyCode);
+  const scale = Math.min(1, (RATE_WIDTH - 1) / doc.widthOfString(rate), (TOTAL_WIDTH - 1) / doc.widthOfString(total));
+  doc.fontSize(FONT_BODY * scale);
+  doc.text(rate, TABLE_COL_RATE, y, { width: RATE_WIDTH, align: 'right' });
+  doc.text(total, TABLE_COL_TOTAL, y, { width: TOTAL_WIDTH, align: 'right' });
 
   let rowHeight = 16;
 
@@ -231,7 +237,7 @@ function drawSummaryRow(
   label: string,
   value: string,
   y: number,
-  options?: { bold?: boolean; fontSize?: number },
+  options?: { bold?: boolean; fontSize?: number; valueWidth?: number },
 ): number {
   const bold = options?.bold ?? false;
   const fontSize = options?.fontSize ?? FONT_BODY;
@@ -240,8 +246,10 @@ function drawSummaryRow(
     .fontSize(fontSize)
     .fillColor(COLOR_TEXT);
 
-  doc.text(label, TABLE_COL_RATE - 80, y, { width: 140, align: 'right' });
-  doc.text(value, TABLE_COL_TOTAL, y, { width: 70, align: 'right' });
+  const valueWidth = options?.valueWidth ?? TOTAL_WIDTH;
+  const valueX = TABLE_RIGHT_EDGE - valueWidth;
+  doc.text(label, valueX - 145, y, { width: 140, align: 'right' });
+  doc.text(value, valueX, y, { width: valueWidth, align: 'right' });
 
   return y + fontSize + 6;
 }
@@ -256,19 +264,11 @@ function drawPageFooter(doc: PDFKit.PDFDocument, text?: string): void {
 
     doc.fontSize(FONT_SMALL).fillColor(COLOR_MUTED).font('Helvetica');
 
-    if (text) {
-      doc.text(text, PAGE_MARGIN, pageBottom - 12, {
-        width: TABLE_RIGHT_EDGE - PAGE_MARGIN,
-        align: 'center',
-      });
-    }
-
-    doc.text(
-      `Page ${i + 1} of ${range.count}`,
-      PAGE_MARGIN,
-      pageBottom,
-      { width: TABLE_RIGHT_EDGE - PAGE_MARGIN, align: 'center' },
-    );
+    // These lines sit below the body margin. Without an explicit height
+    // PDFKit flows each one to its own new page after pagination is complete.
+    const line: PDFKit.Mixins.TextOptions = { width: TABLE_RIGHT_EDGE - PAGE_MARGIN, height: FOOTER_LINE_HEIGHT, align: 'center' };
+    if (text) doc.text(text, PAGE_MARGIN, pageBottom - FOOTER_LINE_HEIGHT, line);
+    doc.text(`Page ${i + 1} of ${range.count}`, PAGE_MARGIN, pageBottom, line);
   }
 }
 
@@ -523,7 +523,17 @@ async function renderProposalPDF(
       PAGE_MARGIN, y, { width: TABLE_RIGHT_EDGE - PAGE_MARGIN, lineGap: 3 },
     );
   }
-  const footerText = proposal.footer_text || undefined;
+  // Long customer-supplied notes need normal pagination. Print them once in
+  // full before finalizing the page count instead of clipping the footer.
+  let footerText = proposal.footer_text || undefined;
+  if (footerText) {
+    doc.fontSize(FONT_SMALL).fillColor(COLOR_MUTED).font('Helvetica');
+    const width = TABLE_RIGHT_EDGE - PAGE_MARGIN;
+    if (doc.heightOfString(footerText, { width }) > FOOTER_LINE_HEIGHT) {
+      doc.text(footerText, PAGE_MARGIN, doc.y + 16, { width });
+      footerText = undefined;
+    }
+  }
 
   // Apply watermark + page footer before finalizing
   if (needsWatermark) {
@@ -660,7 +670,7 @@ async function renderInvoicePDF(
       unit: item.unit,
       unitCost: item.unitCost,
       lineTotal: item.lineTotal,
-    }, y);
+    }, y, invoice.currencyCode);
   }
 
   // ── Totals ──
@@ -669,40 +679,44 @@ async function renderInvoicePDF(
   drawHR(doc, y);
   y += 10;
 
-  y = drawSummaryRow(doc, 'Subtotal', formatCurrency(invoice.subtotal), y);
+  // Reserve enough room for the widest amount, including signed credits.
+  const money = (value: Money) => formatCurrency(value, invoice.currencyCode);
+  doc.font('Helvetica-Bold').fontSize(FONT_HEADER);
+  const valueWidth = Math.max(TOTAL_WIDTH, ...[
+    invoice.subtotal, invoice.taxAmount, invoice.discountAmount, invoice.totalAmount,
+    invoice.amountPaid, invoice.creditAmount, invoice.amountDue,
+  ].map(value => Math.ceil(doc.widthOfString(money(value))) + 1));
+  const summary = (label: string, value: string, fontSize = FONT_BODY) =>
+    drawSummaryRow(doc, label, value, y, { valueWidth, fontSize, bold: fontSize > FONT_BODY });
+
+  y = summary('Subtotal', money(invoice.subtotal));
 
   if (toNumber(invoice.taxAmount) > 0) {
-    y = drawSummaryRow(doc, 'Tax', formatCurrency(invoice.taxAmount), y);
+    y = summary('Tax', money(invoice.taxAmount));
   }
 
   if (toNumber(invoice.discountAmount) !== 0) {
-    y = drawSummaryRow(doc, toNumber(invoice.discountAmount) < 0 ? 'Discount reduction' : 'Discount', formatCurrency(-toNumber(invoice.discountAmount)), y);
+    y = summary(toNumber(invoice.discountAmount) < 0 ? 'Discount reduction' : 'Discount', money(-toNumber(invoice.discountAmount)));
   }
 
   y += 2;
   drawHR(doc, y);
   y += 8;
 
-  y = drawSummaryRow(doc, 'Total', formatCurrency(invoice.totalAmount), y, {
-    bold: true,
-    fontSize: FONT_HEADER,
-  });
+  y = summary('Total', money(invoice.totalAmount), FONT_HEADER);
 
   y += 4;
 
   if (toNumber(invoice.amountPaid) > 0) {
-    y = drawSummaryRow(doc, 'Amount Paid', formatCurrency(invoice.amountPaid), y);
+    y = summary('Amount Paid', money(invoice.amountPaid));
   }
   if (toNumber(invoice.creditAmount) > 0) {
-    y = drawSummaryRow(doc, 'Contract Credits Applied', `-${formatCurrency(invoice.creditAmount)}`, y);
+    y = summary('Contract Credits Applied', `-${money(invoice.creditAmount)}`);
   }
 
   const amountDueValue = toNumber(invoice.amountDue);
   if (amountDueValue > 0) {
-    y = drawSummaryRow(doc, 'Amount Due', formatCurrency(invoice.amountDue), y, {
-      bold: true,
-      fontSize: FONT_SUBHEADER,
-    });
+    y = summary('Amount Due', money(invoice.amountDue), FONT_SUBHEADER);
   }
 
   // ── Payment Instructions ──

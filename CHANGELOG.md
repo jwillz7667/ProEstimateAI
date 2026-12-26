@@ -34,6 +34,7 @@ Dates are in `YYYY-MM-DD` format.
 
 ### Fixed
 - Update backend and web production dependencies and verify request validation and proposal behavior.
+- Use invoice currency throughout exported PDFs and keep page footers on the pages they describe.
 - Reconcile signed App Store expiry, renewals, revocations and ownership atomically; preserve historical Premium restores without reopening retired sales.
 - Enforce finite server usage and paid feature gates; refund failed asynchronous image generations exactly once while preserving audit history.
 - Keep StoreKit receipts unfinished until backend acknowledgement, recover migrated purchase attempts through verified restore, and align iOS paywalls with server states and actual StoreKit offers.
