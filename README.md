@@ -304,6 +304,7 @@ Deploy and verify the API before distributing the new app. New paths prevent an 
 - The earlier estimate and generation routes remain available. A legacy Boolean can come from an automatic preference, so it alone cannot trigger a render. Older apps require an upgrade to request new images. Previously saved previews remain accessible.
 - Device output contains a short overview, assumptions, exclusions, up to ten materials and one to six labor tasks. The server validates it, applies pricing safeguards and saves editable records. Device inference incurs no text API call. This is not an offline save or a subscription bypass.
 - Run `scripts/tests/run-ai-routing-regressions.sh` for transport, fallback approval and cancellation tests. Test the iOS 26.4+ build on eligible and unsupported hardware before release. Verify English and Spanish estimates, a refused request and explicit FLUX access using synthetic inputs in staging.
+- On a verified TestFlight install, open **Settings → App → TestFlight AI check**. Select **Run Apple Intelligence** for an unsaved sample on the device. Both FLUX and the preview ID should read **No**. **Inspect a FLUX request** should show **Yes** for both, with DeepSeek still off. This only inspects the request locally. Confirm provider traffic separately against the updated API.
 
 ## Engineering conventions
 

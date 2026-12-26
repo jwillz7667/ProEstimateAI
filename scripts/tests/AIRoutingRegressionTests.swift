@@ -94,6 +94,7 @@ struct AIRoutingRegressionTests {
         _ = try await wizard.startGeneration(project: .sample, prompt: "Paint", materials: nil, generatePreview: false, imageOnly: false)
         check(api.writes[1]["generate_preview"] as? Bool == false, "Wizard needs explicit opt-in")
         check(api.writes[1]["device_draft"] != nil && api.writes[1]["preview_request_id"] == nil, "Device-only draft")
+        check(api.writes[1]["allow_cloud_text"] as? Bool == false, "Device draft must not authorize a text backup")
         _ = try await wizard.startGeneration(project: .sample, prompt: "Paint", materials: nil, generatePreview: true, imageOnly: false)
         let preview = api.writes[2]
         check(preview["device_draft"] != nil && preview["generate_preview"] as? Bool == true, "Wizard with preview")
@@ -106,6 +107,13 @@ struct AIRoutingRegressionTests {
         let only = api.writes[4]
         check(only["image_only"] as? Bool == true && only["device_draft"] == nil, "Image-only must skip text")
         check(only["preview_request_id"] as? String != preview["preview_request_id"] as? String, "New preview needs a fresh ID")
+        check(only["allow_cloud_text"] as? Bool == false, "A standalone FLUX request cannot authorize DeepSeek")
+        let outgoing = GenerationRequestBody(prompt: "Paint", materials: nil, generatePreview: true, imageOnly: true, deviceDraft: nil)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let firstSend = try encoder.encode(outgoing)
+        let secondSend = try encoder.encode(outgoing)
+        check(firstSend == secondSend && outgoing.previewRequestId != nil, "Retries keep the original preview ID")
 
         let consent = EstimateBackupConsent()
         consent.appear()

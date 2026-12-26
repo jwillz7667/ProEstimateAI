@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 
 struct SettingsView: View {
     @State private var viewModel = SettingsViewModel()
@@ -8,6 +9,7 @@ struct SettingsView: View {
     @Environment(PaywallPresenter.self) private var paywallPresenter
     @Environment(AppearanceStore.self) private var appearanceStore
     @State private var showingSignOutConfirmation = false
+    @State private var showTestFlightCheck = false
     @State private var showingDeleteAccountConfirmation = false
     @State private var isDeletingAccount = false
     @State private var preferredSupplier: MaterialSupplier? = MaterialSupplier.preferred
@@ -27,6 +29,14 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task {
+                // A verified sandbox app transaction identifies a TestFlight install.
+                // This only controls access to a synthetic example, never Pro access.
+                if let verification = try? await AppTransaction.shared,
+                   case .verified(let transaction) = verification {
+                    showTestFlightCheck = transaction.environment == .sandbox
+                }
+            }
             .toolbar {
                 if let onDone {
                     ToolbarItem(placement: .topBarLeading) {
@@ -270,6 +280,13 @@ struct SettingsView: View {
 
             // App Section
             Section("App") {
+                if showTestFlightCheck {
+                    NavigationLink {
+                        TestFlightAICheckView()
+                    } label: {
+                        Label("TestFlight AI check", systemImage: "checkmark.seal")
+                    }
+                }
                 NavigationLink(value: AppDestination.languageSettings) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {

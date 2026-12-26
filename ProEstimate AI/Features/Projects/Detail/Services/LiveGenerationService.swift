@@ -26,8 +26,7 @@ final class LiveGenerationService: GenerationServiceProtocol, Sendable {
         guard sessionId == TokenStore.shared.sessionIdentifier else { throw APIError.unauthorized }
         let body = GenerationRequestBody(
             prompt: prompt, materials: materials, generatePreview: generatePreview,
-            previewRequestId: generatePreview ? UUID().uuidString : nil,
-            imageOnly: imageOnly, deviceDraft: draft, allowCloudText: !imageOnly && draft == nil
+            imageOnly: imageOnly, deviceDraft: draft
         )
         return try await apiClient.request(.createGeneration(projectId: project.id, body: body))
     }
@@ -45,7 +44,7 @@ final class LiveGenerationService: GenerationServiceProtocol, Sendable {
 
 /// The ID is generated only for an explicit opt-in and stays the same
 /// across transport/authentication retries of the encoded request.
-private struct GenerationRequestBody: Encodable, Sendable {
+struct GenerationRequestBody: Encodable, Sendable {
     let prompt: String
     let materials: [MaterialSpec]?
     let generatePreview: Bool
@@ -53,4 +52,15 @@ private struct GenerationRequestBody: Encodable, Sendable {
     let imageOnly: Bool
     let deviceDraft: DeviceEstimateDraft?
     let allowCloudText: Bool
+
+    init(prompt: String, materials: [MaterialSpec]?, generatePreview: Bool,
+         imageOnly: Bool, deviceDraft: DeviceEstimateDraft?) {
+        self.prompt = prompt
+        self.materials = materials
+        self.generatePreview = generatePreview
+        previewRequestId = generatePreview ? UUID().uuidString : nil
+        self.imageOnly = imageOnly
+        self.deviceDraft = deviceDraft
+        allowCloudText = !imageOnly && deviceDraft == nil
+    }
 }

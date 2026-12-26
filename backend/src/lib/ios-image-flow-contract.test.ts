@@ -5,6 +5,16 @@ import { describe, expect, it } from "vitest";
 // Source-level regressions supplement, but do not replace, simulator tests.
 const swift = (path: string) => readFileSync(resolve(process.cwd(), "../ProEstimate AI", path), "utf8");
 describe("iOS generation flow safety contracts", () => {
+  it("keeps the TestFlight check on device and separate from live submissions", () => {
+    const settings = swift("Features/Settings/Views/SettingsView.swift");
+    const check = swift("Features/Settings/Views/TestFlightAICheckView.swift");
+    expect(settings).toContain("transaction.environment == .sandbox");
+    expect(check).toContain("EstimateDraftRouter().draft(notes: scope");
+    expect(check).not.toMatch(/APIClient|URLSession|startGeneration\(|\.request\(|LiveGenerationService\(/);
+    expect(check).toMatch(/Button\("Inspect a FLUX request"\) \{\s+preview = GenerationRequestBody\([^)]*generatePreview: true/);
+    expect(check).toMatch(/estimate = GenerationRequestBody\([^)]*generatePreview: false/);
+  });
+
   it("blocks duplicate detail generation requests before async work", () => {
     const source = swift("Features/Projects/Detail/ViewModels/ProjectDetailViewModel.swift");
     for (const [name, busy, call] of [

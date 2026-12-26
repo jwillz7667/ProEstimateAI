@@ -1,6 +1,166 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "TestFlight AI check" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba de IA en TestFlight"
+          }
+        }
+      }
+    },
+    "Paint 400 sq ft of interior walls with two coats. Exclude trim and repairs." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinta 400 pies cuadrados de paredes interiores con dos manos. Excluye molduras y reparaciones."
+          }
+        }
+      }
+    },
+    "Drafting on this device…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparando el borrador en este dispositivo…"
+          }
+        }
+      }
+    },
+    "Run Apple Intelligence" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar Apple Intelligence"
+          }
+        }
+      }
+    },
+    "Sample estimate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presupuesto de ejemplo"
+          }
+        }
+      }
+    },
+    "This check saves nothing and sends no requests to ProEstimate, DeepSeek or FLUX." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta prueba no guarda nada ni envía solicitudes a ProEstimate, DeepSeek o FLUX."
+          }
+        }
+      }
+    },
+    "Apple Intelligence result" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resultado de Apple Intelligence"
+          }
+        }
+      }
+    },
+    "Inspect a FLUX request" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspeccionar una solicitud a FLUX"
+          }
+        }
+      }
+    },
+    "This shows what an explicit preview request would include. No image is generated or billed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí se muestra lo que incluiría una solicitud explícita de vista previa. No se genera ni se cobra ninguna imagen."
+          }
+        }
+      }
+    },
+    "No usable draft. Check that Apple Intelligence is enabled, downloaded and available in your language." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se obtuvo un borrador válido. Comprueba que Apple Intelligence esté activado, descargado y disponible en tu idioma."
+          }
+        }
+      }
+    },
+    "Apple Intelligence could not complete the sample. No cloud backup was used." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence no pudo completar el ejemplo. No se usó ningún servicio en la nube como alternativa."
+          }
+        }
+      }
+    },
+    "DeepSeek allowed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek autorizado"
+          }
+        }
+      }
+    },
+    "FLUX requested" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FLUX solicitado"
+          }
+        }
+      }
+    },
+    "Preview ID included" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ID de vista previa incluido"
+          }
+        }
+      }
+    },
+    "Yes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí"
+          }
+        }
+      }
+    },
+    "No" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
+    },
     "Review your suggested materials and labor." : {
       "localizations" : {
         "es" : {
