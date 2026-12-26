@@ -8,7 +8,6 @@ struct ProjectListView: View {
     @State private var viewModel = ProjectListViewModel()
     @State private var showCreation = false
     @State private var navigateToProjectId: String?
-    @State private var navigateAutoGenerate: Bool = false
     @State private var projectPendingDeletion: Project?
     @Environment(AppRouter.self) private var router
     @Environment(FeatureGateCoordinator.self) private var featureGateCoordinator
@@ -90,21 +89,18 @@ struct ProjectListView: View {
             Text(viewModel.actionError ?? "")
         }
         .fullScreenCover(isPresented: $showCreation) {
-            ProjectCreationFlowView { projectId, autoGenerate in
+            ProjectCreationFlowView { projectId in
                 navigateToProjectId = projectId
-                navigateAutoGenerate = autoGenerate
             }
         }
         .onChange(of: showCreation) { wasPresented, isPresented in
             if wasPresented && !isPresented {
                 Task { await viewModel.loadProjects() }
                 if let projectId = navigateToProjectId {
-                    let autoGenerate = navigateAutoGenerate
                     navigateToProjectId = nil
-                    navigateAutoGenerate = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         router.projectsPath.append(
-                            AppDestination.projectDetail(id: projectId, autoGenerate: autoGenerate)
+                            AppDestination.projectDetail(id: projectId)
                         )
                     }
                 }

@@ -9,26 +9,12 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
   CORS_ORIGIN: z.string().default("*"),
-  FAL_KEY: z.string().min(1).optional(),
-  GOOGLE_AI_API_KEY: z.string().min(1).optional(),
+  // FLUX.2 Flash is the sole renderer. A blank key leaves paid previews disabled.
+  FAL_KEY: z.string().trim().optional().transform((value) => value || undefined),
   DEEPSEEK_API_KEY: z.string().min(1).optional(),
-  // Image providers tried in order for AI previews. Default is Nano Banana
-  // only: Google direct, then the same model through PiAPI. Add "fal" to use
-  // FLUX.2 Flash as well, e.g. "google,piapi,fal".
-  // Nano Banana 2.1 bills its reasoning ("thinking") tokens. "minimal" cuts a
-  // 1K edit from about $0.049 to $0.036; "default" leaves Google's level.
-  GOOGLE_IMAGE_THINKING_LEVEL: z
-    .enum(["minimal", "low", "medium", "high", "default"])
-    .default("minimal"),
-  IMAGE_PROVIDER_ORDER: z
-    .string()
-    .default("google,piapi")
-    .transform((value) => value.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean))
-    .pipe(z.array(z.enum(["google", "piapi", "fal"])).min(1)),
   // The retired deepseek-chat alias used non-thinking mode. Preserve that
   // behavior on its replacement and allow an explicit deployment override.
   DEEPSEEK_MODEL: z.string().trim().min(1).default("deepseek-flash"),
-  PIAPI_API_KEY: z.string().min(1).optional(),
   ADMIN_EMAILS: z.string().optional().default(""),
   GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),
   // Single Google Cloud API key with Geocoding API, Maps Static API, and

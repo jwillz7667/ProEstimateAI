@@ -166,7 +166,7 @@ private final class FakeCreationService: EstimateCreationServing, @unchecked Sen
         if let projectError { throw projectError }
         return Project.sample
     }
-    func createEstimate(projectId: String, title: String, method: EstimateCreationMethod) async throws -> Estimate {
+    func createEstimate(project: Project, title: String, method: EstimateCreationMethod) async throws -> Estimate {
         estimateCalls += 1
         self.method = method
         if let estimateError { throw estimateError }
@@ -174,6 +174,6 @@ private final class FakeCreationService: EstimateCreationServing, @unchecked Sen
     }
     func listEstimates(projectId: String) async throws -> [Estimate] { estimates }
     func createEstimateFromTemplate(projectId: String, title: String, templateId: String, requestId: String) async throws -> Estimate {
-        try await createEstimate(projectId: projectId, title: title, method: .template)
+        try await createEstimate(project: Project.sample, title: title, method: .template)
     }
 }

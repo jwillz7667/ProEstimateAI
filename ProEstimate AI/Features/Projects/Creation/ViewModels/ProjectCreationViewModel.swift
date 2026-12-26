@@ -52,7 +52,10 @@ final class ProjectCreationViewModel {
         didSet {
             // A suggestion belongs to its original category; changing the
             // project type must not silently submit an old category's prompt.
-            if oldValue != selectedProjectType { selectedPromptCard = nil }
+            if oldValue != selectedProjectType {
+                selectedPromptCard = nil
+                generationSelection.includePreview = false
+            }
         }
     }
 
@@ -131,38 +134,23 @@ final class ProjectCreationViewModel {
     /// so the contractor sets quality intent before generation runs.
     var qualityTier: Project.QualityTier? = nil
 
-    /// Manual saves never call a paid AI or mapping endpoint.
-    var shouldGenerateAI = false
+    private var generationSelection = ProjectGenerationSelection()
+    var shouldGenerateAI: Bool {
+        get { generationSelection.useAI }
+        set { generationSelection.useAI = newValue }
+    }
+    var includePreview: Bool {
+        get { generationSelection.includePreview }
+        set { generationSelection.includePreview = newValue }
+    }
+    private var requiresMeasurementCheck = false
+
+    var canRetryPipeline: Bool {
+        !requiresMeasurementCheck && (!generationSelection.submitted || pendingGeneration?.isInProgress == true)
+    }
+
     var canUsePaidMaps = false
     var pipelinePaywall: PaywallDecision?
-
-    // MARK: - AI Preview Toggle
-
-    /// User's explicit override of the AI-preview default. `nil` until the
-    /// user flips the toggle — `aiPreviewEnabled` then falls back to the
-    /// type/company-derived seed so picking a category re-derives the
-    /// default the moment the user hasn't overridden it.
-    private var aiPreviewEnabledOverride: Bool?
-
-    /// Company-wide default for AI design previews, injected by the wizard
-    /// host from the current company snapshot. Service trades ignore this
-    /// (they always seed OFF — there's nothing to redesign); visual trades
-    /// follow it so a contractor can disable previews for every estimate
-    /// from Settings.
-    var companyDefaultGeneratesImage: Bool = true
-
-    /// Whether this project generates an AI design preview image. Service
-    /// trades (plumbing, electrical, cleaning, …) seed OFF; visual remodel
-    /// types follow the company default. The user can flip it per-project
-    /// on the Photos & Vision step; once flipped, the override sticks.
-    var aiPreviewEnabled: Bool {
-        get {
-            if let override = aiPreviewEnabledOverride { return override }
-            guard let type = selectedProjectType else { return companyDefaultGeneratesImage }
-            return type.isServiceTrade ? false : companyDefaultGeneratesImage
-        }
-        set { aiPreviewEnabledOverride = newValue }
-    }
 
     var squareFootage: Decimal? {
         DecimalFormInput.parse(squareFootageText)
@@ -271,13 +259,13 @@ final class ProjectCreationViewModel {
 
     var requiresReferencePhoto: Bool {
         selectedProjectType?.requiresReferencePhoto(
-            useAI: shouldGenerateAI, previewEnabled: aiPreviewEnabled
+            useAI: shouldGenerateAI, previewEnabled: includePreview
         ) ?? false
     }
 
     var detailsValidationMessage: String? {
         if requiresReferencePhoto && selectedImageData.isEmpty {
-            return "Add a project photo to create an AI design preview, or turn off AI to save manually."
+            return String(localized: "Add a before photo or turn off the image preview to create a text-only estimate.")
         }
         if let error = projectNameValidationMessage { return error }
         if let error = DecimalFormInput.validationMessage(for: squareFootageText, field: "project area") { return error }
@@ -483,11 +471,7 @@ final class ProjectCreationViewModel {
     /// caller (the wizard's `Generating` step view) drives this and
     /// observes `pipelineStage` to render the progress checklist.
     func runCreationPipeline() async {
-        guard !isPipelineRunning else { return }
-        if createdProject != nil {
-            await retryGeneration()
-            return
-        }
+        guard !isPipelineRunning, createdProject == nil, !Task.isCancelled else { return }
         guard let projectType = selectedProjectType else {
             pipelineStage = .failed("Select a project category to continue.")
             return
@@ -522,7 +506,7 @@ final class ProjectCreationViewModel {
             squareFootage: squareFootage,
             dimensions: composedDimensions,
             language: detectedLanguage == "Spanish" ? "es" : "en",
-            aiPreviewEnabled: aiPreviewEnabled,
+            aiPreviewEnabled: false,
             isRecurring: isLawnCare ? true : nil,
             recurrenceFrequency: isLawnCare ? "weekly" : nil,
             visitsPerMonth: nil,
@@ -530,7 +514,7 @@ final class ProjectCreationViewModel {
             recurrenceStartDate: nil
         )
 
-        let project: Project
+        var project: Project
         do {
             project = try await projectService.createProject(request: request)
             createdProject = project
@@ -543,26 +527,39 @@ final class ProjectCreationViewModel {
         // Stage 1.5: persist the captured lawn polygon for lawn-care
         // projects so the backend stores `lawn_area_sq_ft` +
         // `property_latitude/longitude` on the project. Failure here
-        // is non-fatal: the area can be re-measured from the project
-        // detail's Property Scouting card without losing the project.
+        // leaves the project saved for remeasurement in Property Scouting.
         if shouldGenerateAI, canUsePaidMaps, isLawnCare, hasValidLawnPolygon {
             do {
-                _ = try await mapsService.measureLawn(
+                let measured = try await mapsService.measureLawn(
                     polygon: lawnMeasurementVM.vertices,
                     projectId: project.id
                 )
+                // The create response predates the measurement. Reuse the
+                // same area the server saved, including on an upload retry.
+                guard measured.areaSqFt.isFinite, measured.areaSqFt > 0 else {
+                    throw APIError.validation(fields: [:])
+                }
+                project.lawnAreaSqFt = Decimal(measured.areaSqFt)
+                createdProject = project
             } catch {
-                // Surface to logs only — the project itself is created.
+                // Do not estimate from a stale or missing measurement.
+                pipelineStage = .failed(String(localized: "Open the saved project and check the lawn area before estimating."))
+                requiresMeasurementCheck = true
+                return
             }
         }
 
+        await finishCreation(project: project)
+    }
+
+    private func finishCreation(project: Project) async {
         // Never spend a generation credit without the photos the user chose.
         // Retain successful uploads so retry does not duplicate assets.
         pipelineStage = .uploadingPhotos
         do {
             try await uploadPhotos(projectId: project.id)
         } catch {
-            let message = "Your project is saved, but a photo couldn't upload. Retry to upload the remaining photos before generating your preview."
+            let message = String(localized: "Your project is saved. Retry to upload the remaining photos.")
             pipelineError = message
             pipelineStage = .failed(message)
             return
@@ -573,15 +570,22 @@ final class ProjectCreationViewModel {
             return
         }
 
-        // Stage 3: kick off generation
+        // Claim the one submission before the first await. A missing response
+        // can mean the server already accepted and charged for the job.
+        guard !Task.isCancelled else {
+            pipelineStage = .failed(String(localized: "Open the saved project to check for results before trying again."))
+            return
+        }
+        guard generationSelection.beginSubmission() else { return }
         pipelineStage = .startingGeneration
         let generation: AIGeneration
         do {
             generation = try await generationService.startGeneration(
-                projectId: project.id,
+                project: project,
                 prompt: resolvedPrompt,
                 materials: nil,
-                generatePreview: aiPreviewEnabled
+                generatePreview: includePreview,
+                imageOnly: false
             )
             // The backend atomically reserves the paid usage allowance.
             UsageMeterStore.shared.recordGenerationConsumed()
@@ -591,10 +595,9 @@ final class ProjectCreationViewModel {
             pipelineStage = .failed(Self.paywallFailureMessage(for: decision))
             return
         } catch {
-            // Generation failed to start. Surface the error but treat
-            // the project as created — the user can retry from detail.
-            pipelineStage = .failed(error.localizedDescription)
-            pipelineError = error.localizedDescription
+            let message = String(localized: "Open the saved project to check for results before trying again.")
+            pipelineError = message
+            pipelineStage = .failed(message + " " + error.localizedDescription)
             return
         }
 
@@ -624,16 +627,17 @@ final class ProjectCreationViewModel {
         var generation = initial
         var attempts = 0
 
-        while attempts < maxPollAttempts {
+        while true {
             switch generation.status {
             case .completed:
                 pendingGeneration = generation
-                // Image is ready, but the backend then kicks off the
-                // material/labor estimate generation as a non-critical
-                // follow-up. Wait for that too so the user lands on a
-                // project detail screen with both the preview AND the
-                // materials list populated.
-                await pollMaterials(generationId: generation.id)
+                // Text-only jobs finish after saving their materials. A preview
+                // can be ready while the estimate is still being prepared.
+                if includePreview {
+                    await pollMaterials(generationId: generation.id)
+                } else {
+                    pipelineStage = .completed
+                }
                 return
             case .failed:
                 let message = generation.errorMessage ?? "Generation failed. You can retry from your project."
@@ -644,11 +648,14 @@ final class ProjectCreationViewModel {
                 break
             }
 
+            // Evaluate the last response before treating the job as timed out.
+            guard attempts < maxPollAttempts else { break }
             try? await Task.sleep(nanoseconds: pollInterval)
             attempts += 1
-
-            // Cancellation check — caller may have dismissed the wizard.
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                pipelineStage = .failed(String(localized: "Open the saved project to check for results before trying again."))
+                return
+            }
 
             do {
                 generation = try await generationService.getGenerationStatus(id: generation.id)
@@ -687,7 +694,10 @@ final class ProjectCreationViewModel {
         var attempts = 0
 
         while attempts < maxAttempts {
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                pipelineStage = .failed(String(localized: "Open the saved project to check for results before trying again."))
+                return
+            }
 
             do {
                 let materials: [MaterialSuggestion] = try await apiClient.request(
@@ -711,50 +721,18 @@ final class ProjectCreationViewModel {
         pipelineStage = .completed
     }
 
-    /// Retry just the generation portion of the pipeline. Used by the
-    /// inline retry button on the loading screen — the project itself
-    /// was already created, so we restart from `.startingGeneration`.
+    /// Resume uploads or polling. Never submit another job after a timeout,
+    /// ambiguous response, or terminal failure.
     func retryGeneration() async {
-        guard !isPipelineRunning else { return }
-        guard let project = createdProject else {
-            // Nothing to retry against — restart the full pipeline.
-            await runCreationPipeline()
-            return
-        }
-
+        guard case .failed = pipelineStage, canRetryPipeline, !Task.isCancelled else { return }
         pipelineError = nil
-        // A timeout only stops local waiting; the server job can still finish.
-        // Resume polling it instead of spending a second generation credit.
-        if let pendingGeneration, pendingGeneration.status != .failed {
+        if let pendingGeneration, pendingGeneration.isInProgress {
             pipelineStage = .generating
             await pollGeneration(initial: pendingGeneration)
-            return
-        }
-        pipelineStage = .uploadingPhotos
-
-        do {
-            try await uploadPhotos(projectId: project.id)
-            guard shouldGenerateAI else {
-                pipelineStage = .completed
-                return
-            }
-            pipelineStage = .startingGeneration
-            let generation = try await generationService.startGeneration(
-                projectId: project.id,
-                prompt: resolvedPrompt,
-                materials: nil,
-                generatePreview: aiPreviewEnabled
-            )
-            UsageMeterStore.shared.recordGenerationConsumed()
-            pendingGeneration = generation
-            pipelineStage = .generating
-            await pollGeneration(initial: generation)
-        } catch let APIError.paywall(decision) {
-            pipelinePaywall = decision
-            pipelineStage = .failed(Self.paywallFailureMessage(for: decision))
-        } catch {
-            pipelineError = error.localizedDescription
-            pipelineStage = .failed(error.localizedDescription)
+        } else if let project = createdProject {
+            await finishCreation(project: project)
+        } else {
+            await runCreationPipeline()
         }
     }
 

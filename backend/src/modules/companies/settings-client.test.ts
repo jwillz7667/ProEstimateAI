@@ -50,7 +50,7 @@ describe('iOS settings PATCH contract', () => {
   });
 
   it('serializes every company mutation, including immediate choices and logos', () => {
-    for (const name of ['commitBranding', 'commitTax', 'commitLabor', 'commitNumbering', 'saveLanguageImmediately', 'saveAppearanceImmediately', 'saveDefaultAiPreviewImmediately', 'uploadCompanyLogo', 'removeCompanyLogo']) {
+    for (const name of ['commitBranding', 'commitTax', 'commitLabor', 'commitNumbering', 'saveLanguageImmediately', 'saveAppearanceImmediately', 'uploadCompanyLogo', 'removeCompanyLogo']) {
       expect(method(name)).toContain('await enqueueCompanySave(');
     }
     const queue = method('enqueueCompanySave');
@@ -71,8 +71,22 @@ describe('iOS settings PATCH contract', () => {
     const queue = method('enqueueCompanySave');
     expect(queue.indexOf('guard saveRevisions[section] == revision')).toBeLessThan(queue.indexOf('try await operation()'));
     const failure = queue.slice(queue.indexOf('} catch {'));
-    expect(failure.indexOf('saveRevisions[section] == revision')).toBeLessThan(failure.indexOf('onFailure()'));
-    expect(method('saveDefaultAiPreviewImmediately')).toContain('self.company?.defaultAiPreviewEnabled ?? !desired');
+    const currentRevision = failure.indexOf('saveRevisions[section] == revision');
+    expect(currentRevision).toBeGreaterThanOrEqual(0);
+    expect(currentRevision).toBeLessThan(failure.indexOf('pendingSaveSections.remove(section)'));
+    expect(currentRevision).toBeLessThan(failure.indexOf('saveFailures[section] = error.localizedDescription'));
+  });
+
+  it('does not expose or inherit a company or project default for image generation', () => {
+    const view = readFileSync(`${settingsRoot}/Views/SettingsView.swift`, 'utf8');
+    const protocol = readFileSync(`${settingsRoot}/Services/SettingsService.swift`, 'utf8');
+    const creation = readFileSync(`${settingsRoot}/../Projects/Creation/ViewModels/ProjectCreationViewModel.swift`, 'utf8');
+    const edit = readFileSync(`${settingsRoot}/../Projects/Detail/Views/ProjectEditSheet.swift`, 'utf8');
+    for (const source of [view, viewModel, service, protocol, creation, edit]) {
+      expect(source).not.toMatch(/defaultAiPreview|default_ai_preview|\.aiPreviewEnabled/i);
+    }
+    expect(creation).toContain('aiPreviewEnabled: false');
+    expect(edit).toContain('aiPreviewEnabled: nil');
   });
 
   it('does not advertise saved while another section is pending or has failed', () => {

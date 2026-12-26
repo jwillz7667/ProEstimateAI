@@ -16,7 +16,7 @@ import { completedAccountTrial, resetCommerceTables } from './helpers';
 const providers = vi.hoisted(() => ({ image: vi.fn(), materials: vi.fn(), labor: vi.fn(), estimate: vi.fn() }));
 vi.mock('../../src/lib/image-gen', async (original) => ({ ...await original<object>(), generatePreviewImage: providers.image }));
 vi.mock('../../src/lib/material-gen', () => ({ generateMaterialSuggestions: providers.materials, generateLaborEstimates: providers.labor }));
-vi.mock('../../src/lib/estimate-gen', () => ({ generateEstimate: providers.estimate }));
+vi.mock('../../src/lib/estimate-gen', async (original) => ({ ...await original<object>(), generateEstimate: providers.estimate }));
 
 let server: Server;
 let origin: string;
@@ -55,6 +55,53 @@ async function account(status: EntitlementStatus = 'FREE', source?: string) {
 }
 
 describe('subscription-only AI and free basic access', () => {
+  it('accepts a signed-in device draft on both app routes without a paid model', async () => {
+    const t = await account('PRO_ACTIVE');
+    const device_draft = { overview: 'Kitchen', assumptions: '', exclusions: '',
+      materials: [{ name: 'Paint', unit: 'gallon', quantity: 1, unit_cost: 40 }],
+      labor: [{ name: 'Painting', hours: 2, hourly_rate: 57 }] };
+    const project_id = t.project.id;
+    const estimate = await t.request('/estimates/generate/draft', 'POST', {
+      project_id, device_draft, allow_cloud_text: false,
+    });
+    expect(estimate.status).toBe(201);
+    expect(await estimate.json()).toMatchObject({ data: { project_id, status: 'draft' } });
+    const job = await t.request(`/projects/${project_id}/generations/request`, 'POST', {
+      prompt: 'Paint', generate_preview: false, image_only: false, allow_cloud_text: false, device_draft,
+    });
+    expect(job.status).toBe(201);
+    const { data } = await job.json() as { data: { id: string } };
+    await vi.waitFor(async () => {
+      const saved = await prisma.aIGeneration.findUniqueOrThrow({ where: { id: data.id } });
+      expect(saved.status).toBe('COMPLETED');
+      expect(saved.previewUrl).toBeNull();
+    }, { timeout: 5000 });
+    expect(Object.values(providers).every((provider) => provider.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('checks explicit routing and the subscription gate before charging either new iOS route', async () => {
+    const t = await account();
+    const projectPath = `/projects/${t.project.id}/generations/request`;
+    const direct = '/estimates/generate/draft';
+    const device_draft = { overview: 'Kitchen', assumptions: '', exclusions: '', materials: [],
+      labor: [{ name: 'Install', hours: 2, hourly_rate: 57 }] };
+    const project_id = t.project.id;
+    const prompt = 'Change cabinets';
+    for (const flags of [{}, { allow_cloud_text: false }, { device_draft, allow_cloud_text: true }]) {
+      expect((await t.request(direct, 'POST', { project_id, ...flags })).status).toBe(400);
+      expect((await t.request(projectPath, 'POST', { prompt, ...flags })).status).toBe(400);
+    }
+    for (const flags of [{ device_draft }, { allow_cloud_text: true }]) {
+      expect((await t.request(direct, 'POST', { project_id, ...flags })).status).toBe(402);
+      expect((await t.request(projectPath, 'POST', { prompt, ...flags })).status).toBe(402);
+    }
+    const preview = { prompt, generate_preview: true, image_only: true, preview_request_id: randomUUID() };
+    expect((await t.request(projectPath, 'POST', { ...preview, allow_cloud_text: true })).status).toBe(400);
+    expect((await t.request(projectPath, 'POST', preview)).status).toBe(402);
+    expect(Object.values(providers).every((provider) => provider.mock.calls.length === 0)).toBe(true);
+    expect(await prisma.usageEvent.count()).toBe(0);
+  });
+
   it('rejects image and text-only AI despite historical starter/custom credits before any provider work', async () => {
     const t = await account();
     await prisma.usageBucket.createMany({ data: ['STARTER_CREDITS', 'CUSTOM_GRANT'].map((source) => ({

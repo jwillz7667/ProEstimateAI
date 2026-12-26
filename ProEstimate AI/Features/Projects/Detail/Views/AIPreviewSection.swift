@@ -36,6 +36,7 @@ struct AIPreviewSection: View {
         }
         .sheet(item: $activePromptEditor) { request in
             GeneratePromptSheet(initialPrompt: request.initialPrompt) { submitted in
+                guard activePromptEditor != nil else { return }
                 activePromptEditor = nil
                 onGenerate(submitted)
             } onCancel: {
@@ -107,17 +108,17 @@ struct AIPreviewSection: View {
                 .font(.system(size: 36, weight: .light))
                 .foregroundStyle(ColorTokens.primaryOrange)
 
-            Text("No Vision Yet")
+            Text("Optional image preview")
                 .font(TypographyTokens.cardTitle)
                 .foregroundStyle(ColorTokens.textPrimary)
 
-            Text("Generate an AI-powered remodel preview based on your photos and description.")
+            Text("Visualize the remodel with FLUX. Your estimates stay unchanged.")
                 .font(TypographyTokens.subheadline)
                 .foregroundStyle(ColorTokens.textSecondary)
                 .multilineTextAlignment(.center)
 
             PrimaryCTAButton(
-                title: "Generate Vision",
+                title: String(localized: "Create preview"),
                 icon: "sparkles",
                 style: .dark
             ) {
@@ -176,7 +177,7 @@ struct AIPreviewSection: View {
                 generationPagination
             }
 
-            SecondaryButton(title: "Generate Another", icon: "sparkles") {
+            SecondaryButton(title: String(localized: "Create another preview"), icon: "sparkles") {
                 activePromptEditor = PromptEditorRequest(initialPrompt: bestPromptSuggestion)
             }
         }
@@ -275,42 +276,10 @@ private struct GeneratePromptSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: SpacingTokens.md) {
-                Text("Describe how you want the remodel to look. Be specific about materials, colors, and style.")
-                    .font(TypographyTokens.subheadline)
-                    .foregroundStyle(ColorTokens.textSecondary)
-
-                TextEditor(text: $prompt)
-                    .font(TypographyTokens.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(SpacingTokens.sm)
-                    .background(ColorTokens.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: RadiusTokens.input)
-                            .strokeBorder(ColorTokens.cardStroke, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: RadiusTokens.input))
-                    .frame(minHeight: 140, maxHeight: 220)
-
-                HStack {
-                    Spacer()
-                    Text("\(prompt.count)/2000")
-                        .font(TypographyTokens.caption)
-                        .foregroundStyle(prompt.count > 2000 ? ColorTokens.error : ColorTokens.textTertiary)
-                }
-
-                Spacer(minLength: SpacingTokens.sm)
-
-                PrimaryCTAButton(
-                    title: "Generate Vision",
-                    icon: "sparkles",
-                    isDisabled: !isValid,
-                    style: .dark
-                ) {
-                    onSubmit(trimmedPrompt)
-                }
+            ScrollView {
+                promptContent
             }
-            .padding(SpacingTokens.lg)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Describe Your Vision")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -319,8 +288,50 @@ private struct GeneratePromptSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var promptContent: some View {
+        VStack(alignment: .leading, spacing: SpacingTokens.md) {
+            Text("Describe how you want the remodel to look. Be specific about materials, colors, and style.")
+                .font(TypographyTokens.subheadline)
+                .foregroundStyle(ColorTokens.textSecondary)
+
+            TextEditor(text: $prompt)
+                .font(TypographyTokens.body)
+                .scrollContentBackground(.hidden)
+                .padding(SpacingTokens.sm)
+                .background(ColorTokens.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: RadiusTokens.input)
+                        .strokeBorder(ColorTokens.cardStroke, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: RadiusTokens.input))
+                .frame(minHeight: 140, maxHeight: 220)
+
+            HStack {
+                Spacer()
+                Text("\(prompt.count)/2000")
+                    .font(TypographyTokens.caption)
+                    .foregroundStyle(prompt.count > 2000 ? ColorTokens.error : ColorTokens.textTertiary)
+            }
+
+            Text("Only for this request. Your instructions and a project photo, if available, go to fal.ai to generate one image.")
+                .font(TypographyTokens.caption)
+                .foregroundStyle(ColorTokens.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            PrimaryCTAButton(
+                title: String(localized: "Generate FLUX preview"),
+                icon: "sparkles",
+                isDisabled: !isValid,
+                style: .dark
+            ) {
+                onSubmit(trimmedPrompt)
+            }
+        }
+        .padding(SpacingTokens.lg)
     }
 }
 

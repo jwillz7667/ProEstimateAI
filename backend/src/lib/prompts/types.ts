@@ -72,7 +72,7 @@ export interface PromptContext {
 }
 
 export interface PromptModule {
-  /** System prompt for the image generation model (Gemini / Nano-Banana). */
+  /** System prompt for the image generation model (FLUX.2 Flash). */
   imagePrompt(ctx: PromptContext): string;
   /** System prompt for the material/cost estimation model (DeepSeek). */
   materialPrompt(ctx: PromptContext): string;

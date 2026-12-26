@@ -150,6 +150,7 @@ function getSession(config: ApnsConfig): http2.ClientHttp2Session {
 // ─── Push payload ──────────────────────────────────────────────────────────
 
 export interface GenerationReadyPayload {
+  hasPreview: boolean;
   generationId: string;
   projectId: string;
   projectTitle: string | null;
@@ -170,11 +171,14 @@ function sendOne(
     const sess = getSession(config);
     const body = JSON.stringify({
       aps: {
-        alert: {
+        alert: payload.hasPreview ? {
           title: "Preview ready",
           body: payload.projectTitle
             ? `Your ${payload.projectTitle} AI preview is ready to review.`
             : "Your AI preview is ready to review.",
+        } : {
+          title: "Estimate suggestions ready",
+          body: "Review your suggested materials and labor.",
         },
         sound: "default",
         // `mutable-content`/`content-available` left at default; the
@@ -234,7 +238,7 @@ function sendOne(
 // ─── Public API ────────────────────────────────────────────────────────────
 
 /**
- * Fan out a "preview ready" push to every registered device for `userId`.
+ * Fan out a generation completion push to every registered device for `userId`.
  * Returns the number of devices that successfully received the push.
  *
  * Failures are swallowed but logged — push delivery is a best-effort

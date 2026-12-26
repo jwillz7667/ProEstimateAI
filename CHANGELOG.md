@@ -32,9 +32,14 @@ Dates are in `YYYY-MM-DD` format.
 
 ## [Unreleased]
 
+### Changed
+- Try Apple Intelligence on device first for estimate drafts. Request permission for each DeepSeek backup. Preserve manual creation, server pricing and subscription checks.
+- Generate images only on explicit request with FLUX.2 Flash. Repeated delivery of the same preview ID returns the original job. A standalone preview leaves the estimate unchanged.
+- Require a client upgrade for new image requests originating from old automatic preview settings.
+
 ### Fixed
 - Allow notes-only AI remodel estimates when the contractor turns off the design preview.
-- Stop redundant AI calls on account refusals and avoid buying another render after an uncertain PiAPI task. Record provider usage counts when available.
+- Stop redundant AI calls on account refusals and record text usage counts when available.
 - Use the supported DeepSeek Flash model name for estimates and support chat, keeping thinking off by default.
 - Update backend and web production dependencies and verify request validation and proposal behavior.
 - Use invoice currency throughout exported PDFs and keep page footers on the pages they describe.

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { deviceDraftSchema } from '../../lib/device-draft';
+
 const money = z.number().finite().min(0).max(9_999_999_999.99);
 
 export const createEstimateSchema = z.object({
@@ -31,7 +33,13 @@ export const updateEstimateSchema = z.object({
 
 export const generateEstimateSchema = z.object({
   project_id: z.string().min(1, 'project_id is required'),
+  device_draft: deviceDraftSchema.optional(),
 });
+
+export const requestedEstimateSchema = generateEstimateSchema
+  .extend({ allow_cloud_text: z.boolean().optional() })
+  .refine(data => Boolean(data.device_draft) !== Boolean(data.allow_cloud_text),
+    { path: ['allow_cloud_text'], message: 'Choose one estimate source.' });
 
 export const reviseEstimateSchema = z.object({ request_id: z.string().uuid() }).strict();
 

@@ -12,7 +12,6 @@ struct DashboardView: View {
     @State private var showEstimateCreation = false
     @State private var showSettings = false
     @State private var navigateToProjectId: String?
-    @State private var navigateAutoGenerate = false
     @State private var selectedChangeOrder: DashboardChangeOrderRoute?
 
     var body: some View {
@@ -52,15 +51,13 @@ struct DashboardView: View {
                     if current < previous { reload() }
                 }
                 .fullScreenCover(isPresented: $showProjectCreation) {
-                    ProjectCreationFlowView { projectId, autoGenerate in
+                    ProjectCreationFlowView { projectId in
                         navigateToProjectId = projectId
-                        navigateAutoGenerate = autoGenerate
                     }
                 }
                 .fullScreenCover(isPresented: $showEstimateCreation) {
                     EstimateCreationFlowView { projectId in
                         navigateToProjectId = projectId
-                        navigateAutoGenerate = false
                         showEstimateCreation = false
                     }
                 }
@@ -294,13 +291,11 @@ struct DashboardView: View {
 
     private func navigateToCreatedProject() {
         guard let projectId = navigateToProjectId else { return }
-        let autoGenerate = navigateAutoGenerate
         navigateToProjectId = nil
-        navigateAutoGenerate = false
         // Complete the cover dismissal before pushing on its originating tab.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             router.dashboardPath = NavigationPath()
-            router.dashboardPath.append(AppDestination.projectDetail(id: projectId, autoGenerate: autoGenerate))
+            router.dashboardPath.append(AppDestination.projectDetail(id: projectId))
         }
     }
 }

@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { logger } from "../../config/logger";
-import { NotFoundError } from "../../lib/errors";
+import { ConflictError, NotFoundError } from "../../lib/errors";
 import {
   generatePreviewImage,
   getSystemPrompt,
@@ -21,6 +21,7 @@ import { gateAIAction } from "../commerce/entitlement-gate";
 import { invalidateCache, CacheKeys } from '../../config/redis';
 import { failGenerationAndRefund, linkGenerationReservation } from '../../lib/generation-usage';
 import { env } from "../../config/env";
+import { deviceSuggestions, type DeviceDraft } from "../../lib/device-draft";
 import { CreateGenerationInput } from "./generations.validators";
 import * as estimatesService from "../estimates/estimates.service";
 import * as estimateLineItemsService from "../estimate-line-items/estimate-line-items.service";
@@ -33,7 +34,9 @@ import {
   roundUpBillableHours,
 } from "../../lib/labor-pricing";
 
-/** Quality tiers as a value type, mirroring the Prisma enum's three members. */
+type DeviceNotes = Pick<DeviceDraft, "overview" | "assumptions" | "exclusions">;
+type LocalSuggestions = ReturnType<typeof deviceSuggestions> & { notes: DeviceNotes };
+
 type RecordTier = "STANDARD" | "PREMIUM" | "LUXURY";
 
 /**
@@ -58,7 +61,6 @@ async function verifyProjectOwnership(projectId: string, companyId: string) {
       recurrenceFrequency: true,
       visitsPerMonth: true,
       contractMonths: true,
-      aiPreviewEnabled: true,
       // qualityTier intentionally omitted; treated as Auto (null) downstream.
     },
   });
@@ -200,9 +202,8 @@ function toMaterialSpecs(
 }
 
 /**
- * Fire-and-forget: call the configured image providers and update the record.
- * Runs outside the request transaction so the API responds immediately
- * while the image generates in the background.
+ * Keep provider work outside the reservation transaction. A generation
+ * can be claimed by one worker only, including when clients repeat a POST.
  */
 async function processGeneration(
   generationId: string,
@@ -212,6 +213,8 @@ async function processGeneration(
   companyId: string,
   userId: string,
   shouldGenerateImage: boolean,
+  imageOnly: boolean,
+  local?: LocalSuggestions,
 ) {
   try {
     // Mark as PROCESSING
@@ -221,10 +224,16 @@ async function processGeneration(
     });
     if (started.count !== 1) return;
 
-    // Text-only path: skip image generation entirely (service trades, or the
-    // global "no images" setting). Mark COMPLETED with no preview, still fire
-    // the ready notification, and run the material/labor/estimate pipeline.
+    // Without a preview the suggestions ARE the output. Wait for durable
+    // results before notification, and refund a job with no useful output.
     if (!shouldGenerateImage) {
+      const saved = await generateAndStoreMaterials(
+        generationId, projectId, companyId, userId, prompt, context, local,
+      );
+      if (!saved) {
+        await failGenerationAndRefund(generationId, 'No estimate suggestions were available. Please try again.');
+        return;
+      }
       const completed = await prisma.aIGeneration.updateMany({
         where: { id: generationId, status: 'PROCESSING' },
         data: { status: "COMPLETED" },
@@ -237,6 +246,7 @@ async function processGeneration(
       );
 
       sendGenerationReady(userId, {
+        hasPreview: false,
         generationId,
         projectId,
         projectTitle: context.projectTitle,
@@ -247,31 +257,10 @@ async function processGeneration(
         ),
       );
 
-      // Fire-and-forget, mirroring the image path: the estimate output for a
-      // text-only generation is the COMPLETED record itself, so material/labor
-      // suggestion is non-critical. Awaiting it inside this try would let a
-      // transient text generation failure flip an already-COMPLETED generation back to
-      // FAILED — a regression the client would surface as a hard error. The
-      // iOS wizard polls the materials endpoint separately and degrades
-      // gracefully if they never arrive.
-      generateAndStoreMaterials(
-        generationId,
-        projectId,
-        companyId,
-        userId,
-        prompt,
-        context,
-      ).catch((err) => {
-        logger.error(
-          { err, generationId },
-          "Material suggestion generation failed (non-critical, text-only)",
-        );
-      });
       return;
     }
 
-    // Check that at least one image generation provider is configured
-    if (!env.FAL_KEY && !env.PIAPI_API_KEY && !env.GOOGLE_AI_API_KEY) {
+    if (!env.FAL_KEY) {
       logger.warn(
         { generationId },
         "No image generation provider configured — marking generation as failed",
@@ -282,7 +271,6 @@ async function processGeneration(
 
     // Fetch the project's uploaded reference photo (most recent ORIGINAL asset with stored image data)
     let referencePhoto: ReferencePhoto | undefined;
-    let referenceAssetUrl: string | undefined;
     const originalAsset = await prisma.asset.findFirst({
       where: { projectId, assetType: "ORIGINAL", imageData: { not: null } },
       orderBy: { createdAt: "desc" },
@@ -294,8 +282,6 @@ async function processGeneration(
         base64Data: originalAsset.imageData,
         mimeType: originalAsset.imageMimeType,
       };
-      // Public URL for PiAPI (which requires image URLs, not base64)
-      referenceAssetUrl = `${env.API_BASE_URL}/v1/assets/${originalAsset.id}/image`;
       logger.info(
         { generationId, projectId, assetId: originalAsset.id },
         "Found reference photo for generation",
@@ -307,12 +293,11 @@ async function processGeneration(
       );
     }
 
-    // Call image generation with the configured provider order.
+    // Only the explicit preview path reads a photo or contacts FLUX.
     const result = await generatePreviewImage(
       prompt,
       context,
       referencePhoto,
-      referenceAssetUrl,
     );
 
     if (!result) {
@@ -350,6 +335,7 @@ async function processGeneration(
     // path is the canonical delivery channel; APNs is the path that
     // catches the user when the app is backgrounded or killed.
     sendGenerationReady(userId, {
+      hasPreview: true,
       generationId,
       projectId,
       projectTitle: context.projectTitle,
@@ -360,7 +346,10 @@ async function processGeneration(
       ),
     );
 
-    // Auto-generate material suggestions and create estimate in the background
+    // A separate preview action must never spend text credits or rewrite
+    // a contractor's existing selections and estimate.
+    if (imageOnly) return;
+    // A wizard preview also requests an estimate.
     generateAndStoreMaterials(
       generationId,
       projectId,
@@ -368,6 +357,7 @@ async function processGeneration(
       userId,
       prompt,
       context,
+      local,
     ).catch((err) => {
       logger.error(
         { err, generationId },
@@ -377,7 +367,9 @@ async function processGeneration(
   } catch (err) {
     logger.error({ err, generationId }, "Generation processing failed");
     try {
-      await failGenerationAndRefund(generationId, 'An unexpected error occurred during image generation.');
+      await failGenerationAndRefund(generationId, shouldGenerateImage
+        ? 'An unexpected error occurred during image generation.'
+        : 'An unexpected error occurred during estimate generation.');
     } catch (updateErr) {
       logger.error(
         { updateErr, generationId },
@@ -388,8 +380,8 @@ async function processGeneration(
 }
 
 /**
- * After image generation completes, call the text model to generate
- * material suggestions and labor estimates, then store them in the DB.
+ * Accept a validated local draft or fall back to DeepSeek for materials
+ * and labor. Neither route passes a photo to a text model.
  * Finally, auto-creates an estimate with the generated materials as line items.
  */
 async function generateAndStoreMaterials(
@@ -399,6 +391,7 @@ async function generateAndStoreMaterials(
   userId: string,
   prompt: string,
   context: ImageGenContext,
+  local?: LocalSuggestions,
 ) {
   const matContext: MaterialGenContext = {
     projectType: context.projectType,
@@ -416,15 +409,16 @@ async function generateAndStoreMaterials(
     contractMonths: context.contractMonths,
   };
 
-  // Generate materials and labor in parallel
-  const [materials, laborEstimates] = await Promise.all([
-    generateMaterialSuggestions(prompt, matContext),
-    generateLaborEstimates(matContext),
-  ]);
+  const [materials, laborEstimates] = local
+    ? [local.materials, local.labor] as const
+    : await Promise.all([
+        generateMaterialSuggestions(prompt, matContext),
+        generateLaborEstimates(matContext),
+      ]);
 
   if (materials.length === 0 && laborEstimates.length === 0) {
     logger.warn({ generationId }, "No materials or labor estimates generated");
-    return;
+    return false;
   }
 
   const tierForRecords = (matContext.qualityTier?.toUpperCase() ??
@@ -500,6 +494,7 @@ async function generateAndStoreMaterials(
       storedMaterials.map((m) => m.id),
       context.projectType,
       tierForRecords,
+      local?.notes,
     );
   } catch (err) {
     logger.error(
@@ -507,6 +502,9 @@ async function generateAndStoreMaterials(
       "Auto-estimate creation failed (non-critical)",
     );
   }
+  // Material suggestions remain available for review even if assembling
+  // the separate editable estimate failed.
+  return true;
 }
 
 /**
@@ -575,6 +573,7 @@ export async function autoCreateEstimate(
   materialSuggestionIds: string[],
   projectType: string,
   tier: RecordTier,
+  notes?: DeviceNotes,
 ) {
   // Fetch the stored material suggestions + company tax/markup settings in
   // parallel. Tax was previously hardcoded to 8.25%, which both ignored the
@@ -646,6 +645,9 @@ export async function autoCreateEstimate(
     const estimate = await estimatesService.create(companyId, userId, {
       project_id: projectId,
       title: AUTO_ESTIMATE_TITLE,
+      notes: notes?.overview,
+      assumptions: notes?.assumptions,
+      exclusions: notes?.exclusions,
     });
     estimateId = estimate.id;
     logger.info({ estimateId, projectId }, "Created new auto-estimate");
@@ -656,7 +658,7 @@ export async function autoCreateEstimate(
   // MaterialSuggestion.estimatedCost is a PER-UNIT price in USD per the
   // sibling unit field. The line-item math is `quantity * unitCost`, so
   // estimatedCost flows directly into unit_cost without conversion.
-  // Gemini-style labor rows (categoryPrefix "Labor") are stored with
+  // Labor rows (categoryPrefix "Labor") are stored with
   // estimatedCost = ratePerHour and quantity = hoursEstimate; same per-unit
   // shape, so the same direct mapping is correct.
   let hasGeneratedLabor = false;
@@ -932,15 +934,41 @@ export async function create(
   });
   const imageContext = buildImageContext(project, company?.zip ?? null);
   imageContext.materials = toMaterialSpecs(data.materials);
-  const systemPrompt = getSystemPrompt(imageContext);
+  // A saved project/company default or a legacy client's auto-enabled
+  // Boolean is insufficient. A separate request ID marks this action.
+  const previewId = data.generate_preview === true ? data.preview_request_id?.toLowerCase() : undefined;
+  const shouldGenerateImage = Boolean(previewId);
+  const imageOnly = shouldGenerateImage && data.image_only === true;
+  const local = data.device_draft ? {
+    ...deviceSuggestions(data.device_draft, imageContext.qualityTier),
+    notes: {
+      overview: data.device_draft.overview,
+      assumptions: data.device_draft.assumptions,
+      exclusions: data.device_draft.exclusions,
+    },
+  } : undefined;
+  const systemPrompt = shouldGenerateImage ? getSystemPrompt(imageContext) : null;
 
-  // Resolve the image switch: an explicit per-request override wins,
-  // otherwise honor the project's stored flag. When false the background
-  // job skips image generation and produces a text-only estimate.
-  const shouldGenerateImage = data.generate_preview ?? project.aiPreviewEnabled;
-
-  // Capacity and durable job linkage commit together, including starter credits.
-  const { generation, reservation } = await prisma.$transaction(async (tx) => {
+  // Serialize identical submissions before reserving usage. Activity and
+  // usage commit with the job, so even a replay after a lost response or
+  // completed refund cannot spend another credit for the same preview.
+  const { generation, reservation, replay } = await prisma.$transaction(async (tx) => {
+    if (previewId) {
+      const key = `${companyId}:${projectId}:${userId}:${previewId}`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('preview'), hashtext(${key}))::text`;
+      const previous = await tx.activityLogEntry.findFirst({
+        where: { projectId, userId, action: 'GENERATION_STARTED',
+          metadataJson: { path: ['preview_request_id'], equals: previewId } },
+        select: { entityId: true },
+      });
+      if (previous) {
+        const job = previous.entityId && await tx.aIGeneration.findFirst({
+          where: { id: previous.entityId, projectId }, select: GENERATION_DTO_SELECT,
+        });
+        if (!job || job.prompt !== data.prompt) throw new ConflictError('Preview request already used.');
+        return { generation: job, reservation: undefined, replay: true };
+      }
+    }
     const reservation = await gateAIAction({ userId, companyId, metric: 'AI_GENERATION' }, tx);
     const gen = await tx.aIGeneration.create({
       data: {
@@ -960,18 +988,22 @@ export async function create(
         projectId,
         userId,
         action: "GENERATION_STARTED",
-        description: `AI generation started: ${data.prompt.substring(0, 100)}`,
+        description: imageOnly ? 'Design preview requested' : 'AI estimate requested',
+        entityId: gen.id,
         metadataJson: { generation_id: gen.id, preview_required: shouldGenerateImage,
+          preview_request_id: previewId ?? null,
+          text_source: imageOnly ? null : data.device_draft ? 'device' : 'deepseek',
           usage_event_id: reservation?.eventId ?? null },
       },
     });
-    return { generation: gen, reservation };
+    return { generation: gen, reservation, replay: false };
   });
+  if (replay) return generation;
   await invalidateCache(CacheKeys.entitlement(userId));
 
   // Record usage AFTER successful creation so a failed write doesn't burn cap.
   if (!reservation) await recordUsage(userId, companyId, "AI_GENERATION", {
-    projectId, generationId: generation.id, kind: "image_preview",
+    projectId, generationId: generation.id, kind: shouldGenerateImage ? "image_preview" : "estimate_suggestions",
   });
 
   // Fire-and-forget background processing. When shouldGenerateImage is
@@ -984,6 +1016,8 @@ export async function create(
     companyId,
     userId,
     shouldGenerateImage,
+    imageOnly,
+    local,
   ).catch(() => {});
 
   return generation;

@@ -642,3 +642,116 @@ function formatMoney(n: number): string {
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+export function normalizeTier(tier: string | null | undefined): QualityTier {
+  const upper = (tier ?? '').toUpperCase();
+  if (upper === 'LUXURY' || upper === 'PREMIUM') return upper;
+  return 'STANDARD';
+}
+
+/**
+ * Estimate-gen line items only carry a coarse `materials | labor | other`
+ * category, but the tier-bounds table is keyed by trade-specific categories
+ * like `cabinets`, `countertops`, `paint`. This best-effort lookup keys off
+ * the line item name + unit so labor and material clamping can still apply.
+ * Returns null when the line is too generic to classify confidently.
+ */
+export function inferBoundsCategory(name: string, unit: string): string | null {
+  const n = name.toLowerCase();
+  const u = unit.toLowerCase();
+
+  if (/(cabinet|cab\s|drawer base|wall cab|vanity)/i.test(n)) {
+    if (/vanity/.test(n)) return 'vanity';
+    return 'cabinets';
+  }
+  if (/(countertop|quartz|granite|butcher|laminate top|solid surface)/.test(n)) {
+    return 'countertops';
+  }
+  if (/(backsplash|subway|porcelain|ceramic tile|mosaic|wall tile|floor tile)/.test(n)) {
+    return 'tile';
+  }
+  if (/(lvp|luxury vinyl|engineered hardwood|hardwood floor|laminate floor|carpet)/.test(n)) {
+    return 'flooring';
+  }
+  if (/(refrigerator|range hood|dishwasher|microwave|oven|cooktop|appliance)/.test(n)) {
+    return 'appliances';
+  }
+  if (/(faucet|sink|toilet|shower head|valve|disposer|water heater)/.test(n)) {
+    return 'plumbing';
+  }
+  if (/(sconce|pendant|chandelier|fixture|recessed|under.cabinet light)/.test(n)) {
+    return 'lighting';
+  }
+  if (/(outlet|switch|breaker|panel|gfci|wire run)/.test(n)) {
+    return 'electrical';
+  }
+  if (/(pull|knob|hinge|cabinet hardware|drawer slide)/.test(n)) {
+    return 'hardware';
+  }
+  if (/(paint|primer|stain|sealer)/.test(n) || u === 'gallon' || u === 'gal') {
+    return 'paint';
+  }
+  if (/(drywall|sheetrock|gypsum|mud|joint compound)/.test(n)) {
+    return 'drywall';
+  }
+  if (/(baseboard|crown|casing|shoe mold|trim)/.test(n)) {
+    return 'trim';
+  }
+  if (/(shower glass|frameless|enclosure)/.test(n)) {
+    return 'glass';
+  }
+  if (/shingle/.test(n)) return 'shingles';
+  if (/underlayment/.test(n)) return 'underlayment';
+  if (/(flashing|drip edge)/.test(n)) return 'flashing';
+  if (/(ridge vent|soffit vent|attic fan|ventilation)/.test(n)) return 'ventilation';
+  if (/(siding|hardie|cedar shake|vinyl plank siding)/.test(n)) return 'siding';
+  if (/(fertilizer|pre.emergent|herbicide|granular)/.test(n)) return 'fertilizer';
+  if (/(seed|overseed)/.test(n)) return 'seed';
+  if (/(fuel|gasoline|diesel)/.test(n)) return 'fuel';
+  if (/(dumpster|disposal|debris|haul.away|permit)/.test(n)) return 'disposal';
+  if (/(screw|nail|fastener|anchor|caulk|tape|adhesive)/.test(n)) return 'fasteners';
+
+  // ─── Pool & outdoor-living ──────────────────────────────────────────
+  // Order matters: more specific patterns first so a "swim-up bar"
+  // doesn't get pulled into the generic "bar" branch, and a "pool
+  // decking" line doesn't fall into wood "decking".
+  if (/(swim.?up.?bar|pool.?bar|wet.?bar)/.test(n)) return 'swim_up_bar';
+  if (/(outdoor.?kitchen|grill.?island|outdoor.?grill|bbq.?island)/.test(n)) {
+    return 'outdoor_kitchen';
+  }
+  if (/(pool.?(equip|pump|filter|heater|cleaner|automation|salt|chlorinator))/.test(n)) {
+    return 'pool_equipment';
+  }
+  if (/(pool.?(deck|coping|surround))|tanning.?ledge|pool.?apron/.test(n)) {
+    return 'pool_decking';
+  }
+  if (/(pool.?(shell|liner|gunite|fiberglass|finish|plaster|tile|interior))|in.?ground.?pool|swimming.?pool/.test(n)) {
+    return 'pool_shell';
+  }
+  if (/(deck.?board|deck.?planks?|deck.?frame|composite.?deck|wood.?deck|trex|timbertech|azek|ip[eé])/.test(n)) {
+    return 'decking';
+  }
+  if (/(railing|baluster|rail.?post|cable.?rail|guard.?rail)/.test(n)) return 'railing';
+  if (/(paver|paving.?stone|cobble|belgard|techo|unilock|travertine.?paver|bluestone)/.test(n)) {
+    return 'pavers';
+  }
+  if (/(concrete.?(slab|flat|pour|pad|footing)|gunite|shotcrete|stamped.?concrete)/.test(n)) {
+    return 'concrete';
+  }
+  if (/(excavat|dig|grading|trench|backfill|dirt.?haul)/.test(n)) return 'excavation';
+  if (/(gravel|crushed.?stone|aggregate|57.?stone|pea.?stone|river.?rock|base.?rock)/.test(n)) {
+    return 'aggregate';
+  }
+  if (/(fence.?(panel|section|post|run)|fencing|privacy.?fence|chain.?link)/.test(n)) {
+    return 'fencing';
+  }
+  if (/(\bsod\b|turf.?roll|grass.?roll|zoysia|bermuda.?sod|kentucky.?bluegrass)/.test(n)) {
+    return 'sod';
+  }
+  if (/(\bmulch\b|wood.?chip|bark.?nugget|cypress.?mulch)/.test(n)) return 'mulch';
+  if (/(plant|tree|shrub|perennial|annual|sapling|hedge|bush|specimen)/.test(n)) {
+    return 'plants';
+  }
+
+  return null;
+}

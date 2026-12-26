@@ -26,6 +26,7 @@ struct PhotosAndPromptStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SpacingTokens.lg) {
                 creationModeSection
+                if viewModel.shouldGenerateAI { aiPreviewSection }
                 photosSection
                 customInstructionsSection
                 if viewModel.shouldGenerateAI {
@@ -40,7 +41,6 @@ struct PhotosAndPromptStep: View {
                 }
                 DisclosureGroup(isExpanded: $showsEstimateDetails) {
                     VStack(spacing: SpacingTokens.lg) {
-                        if viewModel.shouldGenerateAI { aiPreviewSection }
                         qualityTierSection
                         ProjectDetailsStep(viewModel: viewModel)
                             .padding(.horizontal, SpacingTokens.md)
@@ -81,8 +81,8 @@ struct PhotosAndPromptStep: View {
             }
             .tint(ColorTokens.primaryOrange)
             Text(viewModel.shouldGenerateAI
-                 ? "Create AI suggestions and an optional design preview. An active Pro subscription or trial is required."
-                 : "Save your project, photos and notes for free. Build an estimate manually from the project.")
+                 ? String(localized: "Apple Intelligence drafts on this device first. We’ll ask before using DeepSeek as a backup. Requires Pro or an active trial.")
+                 : String(localized: "Save your project, photos and notes for free. Build an estimate manually from the project."))
                 .font(TypographyTokens.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -187,7 +187,7 @@ struct PhotosAndPromptStep: View {
         if photosOptional {
             return "Add a photo if it helps describe the work. Photos are optional for this project."
         }
-        return "More photos produce better AI previews. At least one is required."
+        return String(localized: "Add a before photo so FLUX can show the proposed changes.")
     }
 
     private var photoEmptyStatusText: String {
@@ -345,36 +345,22 @@ struct PhotosAndPromptStep: View {
     }
 
     // MARK: - AI Preview Toggle
-    //
-    // Controls whether the backend renders an AI design image alongside the
-    // estimate. Service trades seed this off (nothing to redesign); visual
-    // remodel types follow the company-wide default. Either way the
-    // itemized materials + labor estimate is still produced.
 
     private var aiPreviewSection: some View {
-        VStack(alignment: .leading, spacing: SpacingTokens.sm) {
-            Toggle(isOn: $viewModel.aiPreviewEnabled) {
-                VStack(alignment: .leading, spacing: SpacingTokens.xxs) {
-                    Text("Generate AI design preview")
-                        .font(TypographyTokens.headline)
-                        .foregroundStyle(ColorTokens.primaryText)
-                    Text(aiPreviewToggleSubtitle)
-                        .font(TypographyTokens.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: SpacingTokens.xs) {
+            Toggle(isOn: $viewModel.includePreview) {
+                Label("Include a FLUX preview", systemImage: "photo")
+                    .font(TypographyTokens.headline)
             }
             .tint(ColorTokens.primaryOrange)
-            .padding(SpacingTokens.md)
-            .glassCard(cornerRadius: RadiusTokens.card)
-            .padding(.horizontal, SpacingTokens.md)
+            Text("Only for this request. Your instructions and a project photo, if available, go to fal.ai to generate one image.")
+                .font(TypographyTokens.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private var aiPreviewToggleSubtitle: String {
-        viewModel.aiPreviewEnabled
-            ? "We'll generate a completed-project design preview with your estimate."
-            : "We'll generate an itemized materials and labor estimate without a design image. Best for repairs and service calls."
+        .padding(SpacingTokens.md)
+        .glassCard(cornerRadius: RadiusTokens.card)
+        .padding(.horizontal, SpacingTokens.md)
     }
 
     // MARK: - Quality Tier

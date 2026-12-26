@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { z } from "zod";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
 import { aspectRatioForProjectType } from "./image-framing";
@@ -16,19 +17,23 @@ const MAX_OUTPUT_PIXELS = 1_000_000;
 const MAX_INPUT_PIXELS = 64 * 1024 * 1024;
 
 interface ImageSize { width: number; height: number }
-interface FalTask {
-  request_id: string;
-  status_url: string;
-  response_url: string;
-  cancel_url: string;
-}
-interface FalStatus { status: string; error?: unknown; error_type?: unknown }
-interface FalResult {
-  images?: Array<{ url?: string }>;
-  has_nsfw_concepts?: boolean[];
-}
+const taskSchema = z.object({
+  request_id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+  status_url: z.string(),
+  response_url: z.string(),
+  cancel_url: z.string(),
+});
+const statusSchema = z.object({
+  status: z.enum(["IN_QUEUE", "IN_PROGRESS", "COMPLETED"]),
+  error: z.unknown().optional(),
+  error_type: z.unknown().optional(),
+});
+const resultSchema = z.object({
+  images: z.tuple([z.object({ url: z.string().min(1) })]),
+  has_nsfw_concepts: z.tuple([z.boolean()]),
+});
 
-/** A moderation rejection is terminal: retrying another provider would bypass it. */
+/** A moderation rejection is terminal. */
 export class ImageSafetyError extends Error {
   constructor() {
     super("Image generation was rejected by the provider safety checks");
@@ -40,40 +45,33 @@ class FalRequestError extends Error {
   constructor(readonly reason: string) { super(reason); }
 }
 
-/** Keep source framing while bounding the output to one 1024² pixel budget. */
+/** Preserve the source ratio within fal's 512–2048 range and one billed MP. */
 function imageSize(width: number, height: number): ImageSize {
   const ratio = width / height;
-  if (!Number.isFinite(ratio) || ratio < 0.25 || ratio > 4) {
-    // Fal's 512..2048 limits cannot preserve more extreme panoramas.
+  const targetWidth = Math.floor(Math.sqrt(MAX_OUTPUT_PIXELS * ratio));
+  const targetHeight = Math.floor(Math.sqrt(MAX_OUTPUT_PIXELS / ratio));
+  if (!Number.isFinite(ratio) || targetWidth < 512 || targetHeight < 512) {
+    // Extreme panoramas would require cropping or a second billed megapixel.
     throw new FalRequestError("unsupported-reference-ratio");
-  }
-  let targetWidth = Math.floor(Math.sqrt(MAX_OUTPUT_PIXELS * ratio));
-  let targetHeight = Math.floor(targetWidth / ratio);
-  if (targetWidth < 512) {
-    targetWidth = 512;
-    targetHeight = Math.floor(512 / ratio);
-  }
-  if (targetHeight < 512) {
-    targetHeight = 512;
-    targetWidth = Math.floor(512 * ratio);
   }
   return { width: targetWidth, height: targetHeight };
 }
 
-function queueUrl(value: string): string {
-  const url = new URL(value);
-  if (url.origin !== QUEUE_ORIGIN || url.username || url.password
-      || !url.pathname.startsWith("/fal-ai/flux-2/requests/")) {
+/** Bind all authenticated requests, including cancellation, to this FLUX task. */
+function parseTask(value: unknown) {
+  const task = taskSchema.parse(value);
+  const base = `${QUEUE_ORIGIN}/fal-ai/flux-2/requests/${task.request_id}`;
+  if (task.status_url !== `${base}/status` || task.response_url !== base ||
+      task.cancel_url !== `${base}/cancel`) {
     throw new FalRequestError("invalid-queue-url");
   }
-  return url.href;
+  return task;
 }
 
 function imageUrl(value: string): string {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.port || url.username || url.password
-      || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media")
-        || url.hostname === "storage.googleapis.com")) {
+      || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media"))) {
     throw new FalRequestError("invalid-image-url");
   }
   return url.href;
@@ -110,7 +108,7 @@ function isSafetyError(value: unknown): boolean {
   return /content_policy|content.policy|safety|nsfw|moderation/i.test(JSON.stringify(value));
 }
 
-async function requestJson<T>(url: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
+async function requestJson(url: string, signal: AbortSignal, init?: RequestInit): Promise<unknown> {
   const response = await fetch(url, {
     ...init,
     redirect: "error",
@@ -127,13 +125,17 @@ async function requestJson<T>(url: string, signal: AbortSignal, init?: RequestIn
   try { body = JSON.parse(bytes.toString("utf8")); }
   catch { throw new FalRequestError("invalid-json-response"); }
   if (body && typeof body === "object") {
-    const errors = body as { error?: unknown; error_type?: unknown; detail?: unknown };
-    if (isSafetyError([errors.error, errors.error_type, errors.detail])) throw new ImageSafetyError();
+    const errors = [
+      "error" in body ? body.error : undefined,
+      "error_type" in body ? body.error_type : undefined,
+      "detail" in body ? body.detail : undefined,
+    ];
+    if (isSafetyError(errors)) throw new ImageSafetyError();
   }
   if (!response.ok) {
     throw new FalRequestError(`http-${response.status}`);
   }
-  return body as T;
+  return body;
 }
 
 async function waitForPoll(signal: AbortSignal): Promise<void> {
@@ -163,7 +165,7 @@ export async function generatePreviewImageFal(options: {
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Image generation timed out")), LIFECYCLE_TIMEOUT_MS);
-  let task: FalTask | undefined;
+  let task: z.infer<typeof taskSchema> | undefined;
   let completed = false;
 
   try {
@@ -175,8 +177,10 @@ export async function generatePreviewImageFal(options: {
         throw new FalRequestError("reference-too-large");
       }
       const source = Buffer.from(encoded, "base64");
+      if (source.length > MAX_IMAGE_BYTES) throw new FalRequestError("reference-too-large");
       const metadata = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
-      if (!metadata.width || !metadata.height || (metadata.pages ?? 1) > 1) {
+      if (!metadata.width || !metadata.height || (metadata.pages ?? 1) > 1
+          || !["png", "jpeg", "webp", "heif"].includes(metadata.format)) {
         throw new FalRequestError("invalid-reference-image");
       }
       const rotated = metadata.orientation !== undefined && metadata.orientation >= 5 && metadata.orientation <= 8;
@@ -191,9 +195,14 @@ export async function generatePreviewImageFal(options: {
     }
     controller.signal.throwIfAborted();
 
-    task = await requestJson<FalTask>(`${QUEUE_ORIGIN}/${MODEL}${referenceDataUri ? "/edit" : ""}`, controller.signal, {
+    task = parseTask(await requestJson(`${QUEUE_ORIGIN}/${MODEL}${referenceDataUri ? "/edit" : ""}`, controller.signal, {
       method: "POST",
-      headers: { "X-Fal-Request-Start-Timeout": "120" },
+      headers: {
+        "X-Fal-Request-Start-Timeout": "120",
+        "X-Fal-No-Retry": "1",
+        // The normalized preview is stored locally. Expire temporary CDN files.
+        "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: 300 }),
+      },
       body: JSON.stringify({
         prompt: options.prompt,
         image_size: size,
@@ -203,38 +212,35 @@ export async function generatePreviewImageFal(options: {
         output_format: "png",
         ...(referenceDataUri ? { image_urls: [referenceDataUri] } : {}),
       }),
-    });
-    if (!task?.request_id) throw new FalRequestError("invalid-task-response");
-    const statusUrl = queueUrl(task.status_url);
-    const responseUrl = queueUrl(task.response_url);
-    queueUrl(task.cancel_url);
+    }));
 
     for (;;) {
-      const status = await requestJson<FalStatus>(statusUrl, controller.signal);
-      if (status?.error || status?.error_type) {
+      const status = statusSchema.parse(await requestJson(task.status_url, controller.signal));
+      if (status.error || status.error_type) {
         completed = true;
-        if (isSafetyError([status.error, status.error_type])) throw new ImageSafetyError();
         throw new FalRequestError("generation-failed");
       }
-      if (status?.status === "COMPLETED") { completed = true; break; }
-      if (status?.status !== "IN_QUEUE" && status?.status !== "IN_PROGRESS") {
-        throw new FalRequestError("invalid-task-status");
-      }
+      if (status.status === "COMPLETED") { completed = true; break; }
       await waitForPoll(controller.signal);
     }
 
-    const result = await requestJson<FalResult>(responseUrl, controller.signal);
-    if (result?.has_nsfw_concepts?.some(Boolean)) throw new ImageSafetyError();
-    const outputUrl = result?.images?.[0]?.url;
-    if (!outputUrl) throw new FalRequestError("missing-output-image");
+    // Require a positive, unambiguous moderation result for the one requested
+    // image. A missing flag must never be interpreted as permission to publish.
+    const result = resultSchema.parse(await requestJson(task.response_url, controller.signal));
+    if (result.has_nsfw_concepts[0]) throw new ImageSafetyError();
+    const outputUrl = result.images[0].url;
     const response = await fetch(imageUrl(outputUrl), {
       redirect: "error",
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     });
-    if (!response.ok) throw new FalRequestError("image-download-failed");
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new FalRequestError("image-download-failed");
+    }
     const data = await readBounded(response, MAX_IMAGE_BYTES);
     const metadata = await sharp(data, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
-    if (!metadata.width || !metadata.height || !["png", "jpeg", "webp"].includes(metadata.format ?? "")
+    if (metadata.width < 512 || metadata.height < 512 || metadata.width > 2048 || metadata.height > 2048
+        || !["png", "jpeg", "webp"].includes(metadata.format)
         || (metadata.pages ?? 1) > 1
         || Math.abs((metadata.width / metadata.height) / (size.width / size.height) - 1) > 0.02) {
       throw new FalRequestError("invalid-output-image");
@@ -256,7 +262,7 @@ export async function generatePreviewImageFal(options: {
     if (task?.cancel_url && !completed) {
       // Cancellation has its own small deadline after the lifecycle is aborted.
       try {
-        await fetch(queueUrl(task.cancel_url), {
+        await fetch(task.cancel_url, {
           method: "PUT",
           headers: { "Authorization": `Key ${env.FAL_KEY}` },
           signal: AbortSignal.timeout(3_000),

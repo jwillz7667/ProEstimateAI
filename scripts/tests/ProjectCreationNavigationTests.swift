@@ -11,7 +11,49 @@ struct ProjectCreationNavigationTests {
         if !condition() { throw Failure(message: message) }
     }
 
+    static func checkGenerationConsent() throws {
+        var manual = ProjectGenerationSelection()
+        try expect(!manual.useAI && !manual.includePreview, "Manual projects start without AI or images")
+        manual.includePreview = true
+        try expect(!manual.includePreview, "Manual projects cannot opt into a render")
+        try expect(!manual.beginSubmission(), "Manual projects must skip submission")
+        manual.useAI = true
+        try expect(!manual.includePreview, "Turning on AI alone requests text")
+        manual.includePreview = true
+        try expect(manual.includePreview, "An explicit opt-in requests an image")
+        manual.useAI = false
+        manual.useAI = true
+        try expect(!manual.includePreview, "Re-enabling AI must not restore image consent")
+
+        for preview in [true, false] {
+            var selection = ProjectGenerationSelection()
+            selection.useAI = true
+            selection.includePreview = preview
+            try expect(selection.beginSubmission(), "The first AI request can start")
+            try expect(selection.submitted && selection.includePreview == preview, "Starting a request preserves the chosen mode")
+            try expect(!selection.beginSubmission(), "Repeated taps cannot queue a second job")
+            selection.useAI = false
+            selection.useAI = true
+            try expect(!selection.beginSubmission(), "Toggling options cannot reset a claimed submission")
+        }
+
+        let encoded = try JSONEncoder().encode(Project.sample)
+        guard var payload = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+            throw Failure(message: "Project payload should be an object")
+        }
+        for stored in [nil, true, false] as [Bool?] {
+            payload["ai_preview_enabled"] = stored
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let project = try JSONDecoder().decode(Project.self, from: data)
+            try expect(project.aiPreviewEnabled == (stored ?? false), "Read legacy flags while defaulting missing flags off")
+            var selection = ProjectGenerationSelection()
+            selection.useAI = true
+            try expect(!selection.includePreview, "Every request starts without an image regardless of project metadata")
+        }
+    }
+
     static func main() throws {
+        try checkGenerationConsent()
         for type in Project.ProjectType.allCases {
             try expect(!type.requiresReferencePhoto(useAI: false, previewEnabled: true), "Manual jobs can omit photos")
             try expect(!type.requiresReferencePhoto(useAI: true, previewEnabled: false), "Text-only AI jobs can omit photos")
@@ -51,6 +93,6 @@ struct ProjectCreationNavigationTests {
         try expect(ProjectCreationStep.lawnMap.inputPosition(includesLawnMeasurement: false) == nil, "Manual and non-lawn projects must not acquire a map step")
         try expect(ProjectCreationStep.photos.nextInputStep(includesLawnMeasurement: false) == nil, "Standard projects must save from their second page")
         try expect(ProjectCreationStep.photos.nextInputStep(includesLawnMeasurement: true) == .lawnMap, "Paid lawn projects must measure before saving")
-        print("PASS: \(checks) project creation navigation checks (two-page flow, lawn measurement, progress and back navigation).")
+        print("PASS: \(checks) project creation checks (preview consent, retries, navigation and lawn measurement).")
     }
 }

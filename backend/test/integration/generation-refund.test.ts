@@ -15,6 +15,11 @@ vi.mock('../../src/lib/apns', () => ({ sendGenerationReady: mocks.push }));
 vi.mock('../../src/lib/material-gen', () => ({ generateMaterialSuggestions: mocks.materials, generateLaborEstimates: mocks.materials }));
 import { create } from '../../src/modules/generations/generations.service';
 
+const deviceDraft = {
+  overview: 'Refresh the kitchen', assumptions: 'Clear access', exclusions: 'Electrical work',
+  materials: [{ name: 'Paint', unit: 'gallon', quantity: 3, unit_cost: 38 }],
+  labor: [{ name: 'Painting', hours: 12, hourly_rate: 60 }],
+};
 const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
 const image = { base64Data: 'cHJldmlldyBieXRlcw==', mimeType: 'image/png', durationMs: 50 };
 beforeEach(async () => {
@@ -25,8 +30,6 @@ beforeEach(async () => {
   mocks.push.mockResolvedValue(undefined);
   mocks.materials.mockResolvedValue([]);
   env.FAL_KEY = 'integration-provider-mock';
-  env.GOOGLE_AI_API_KEY = undefined;
-  env.PIAPI_API_KEY = undefined;
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -64,7 +67,7 @@ describe('durable asynchronous generation refunds', () => {
       const { prisma } = require('./dist/config/database');
       const { create } = require('./dist/modules/generations/generations.service');
       create(${JSON.stringify(t.project.id)}, ${JSON.stringify(t.company.id)}, ${JSON.stringify(t.user.id)},
-        { prompt: 'single connection', generate_preview: true })
+        { prompt: 'single connection', generate_preview: true, preview_request_id: '${randomUUID()}' })
         .then(async (generation) => {
           for (let attempt = 0; attempt < 100; attempt++) {
             const job = await prisma.aIGeneration.findUniqueOrThrow({ where: { id: generation.id } });
@@ -85,7 +88,7 @@ describe('durable asynchronous generation refunds', () => {
       const t = await account();
       if (failure === 'processing exception' || failure === 'safety rejection') mocks.provider.mockRejectedValue(new Error(failure));
       if (failure === 'provider not configured') env.FAL_KEY = undefined;
-      const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update this kitchen', generate_preview: true });
+      const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update this kitchen', generate_preview: true, preview_request_id: randomUUID() });
       await status(generation.id, 'FAILED');
       const event = await linkedEvent(generation.id);
       expect(event.quantity).toBe(0);
@@ -102,7 +105,7 @@ describe('durable asynchronous generation refunds', () => {
   it('returns paid rolling capacity while preserving the linked event audit metadata', async () => {
     const t = await account(true);
     await prisma.plan.update({ where: { id: t.plan.id }, data: { featuresJson: { LIMITS: { AI_GENERATION: { monthly: 1 } } } } });
-    const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen' });
+    const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen', generate_preview: true, preview_request_id: randomUUID() });
     await status(generation.id, 'FAILED');
     expect((await linkedEvent(generation.id)).quantity).toBe(0);
     await prisma.usageEvent.update({ where: { id: (await linkedEvent(generation.id)).id },
@@ -124,7 +127,7 @@ describe('durable asynchronous generation refunds', () => {
     await prisma.$executeRawUnsafe(`CREATE FUNCTION "${fault}"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected activity write failure'; END $$`);
     await prisma.$executeRawUnsafe(`CREATE TRIGGER "${fault}" BEFORE INSERT ON "ActivityLogEntry" FOR EACH ROW EXECUTE FUNCTION "${fault}"()`);
     try {
-      await expect(create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen' })).rejects.toThrow('injected activity write failure');
+      await expect(create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen', generate_preview: true, preview_request_id: randomUUID() })).rejects.toThrow('injected activity write failure');
     } finally {
       await prisma.$executeRawUnsafe(`DROP TRIGGER "${fault}" ON "ActivityLogEntry"`);
       await prisma.$executeRawUnsafe(`DROP FUNCTION "${fault}"()`);
@@ -139,7 +142,7 @@ describe('durable asynchronous generation refunds', () => {
     const t = await account();
     let finish!: (result: typeof image) => void;
     mocks.provider.mockReturnValue(new Promise<typeof image>((resolve) => { finish = resolve; }));
-    const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen' });
+    const generation = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen', generate_preview: true, preview_request_id: randomUUID() });
     await vi.waitFor(() => expect(mocks.provider).toHaveBeenCalledOnce());
     await prisma.aIGeneration.update({ where: { id: generation.id }, data: { createdAt: old } });
     const event = await linkedEvent(generation.id);
@@ -162,10 +165,10 @@ describe('durable asynchronous generation refunds', () => {
   it('keeps completed image and text-only jobs charged and excludes explicit text-only output from imageless reaping', async () => {
     const t = await account();
     mocks.provider.mockResolvedValue(image);
-    const rendered = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen' });
+    const rendered = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Update kitchen', generate_preview: true, preview_request_id: randomUUID() });
     await status(rendered.id, 'COMPLETED');
     await expect(failGenerationAndRefund(rendered.id, 'late error')).resolves.toBe(false);
-    const text = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Estimate kitchen', generate_preview: false });
+    const text = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Estimate kitchen', generate_preview: false, device_draft: deviceDraft });
     await status(text.id, 'COMPLETED');
     await prisma.aIGeneration.updateMany({ data: { createdAt: old } });
     // Intent must remain correct even when the mutable project setting changes.
@@ -175,6 +178,63 @@ describe('durable asynchronous generation refunds', () => {
     expect((await linkedEvent(rendered.id)).quantity).toBe(1);
     expect((await linkedEvent(text.id)).quantity).toBe(1);
     expect((await prisma.usageBucket.findUniqueOrThrow({ where: { id: t.bucket.id } })).consumedQuantity).toBe(0);
+  });
+
+  it('persists on-device suggestions before completion without a paid API or reading a photo', async () => {
+    const t = await account();
+    const gen = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Paint', device_draft: deviceDraft });
+    await status(gen.id, 'COMPLETED');
+    expect(await prisma.materialSuggestion.count({ where: { generationId: gen.id } })).toBe(2);
+    const saved = await prisma.estimate.findMany({ where: { projectId: t.project.id, status: 'DRAFT' } });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      notes: deviceDraft.overview, assumptions: deviceDraft.assumptions, exclusions: deviceDraft.exclusions,
+    });
+    expect(mocks.push).toHaveBeenCalledWith(t.user.id, expect.objectContaining({ hasPreview: false }));
+    expect((await linkedEvent(gen.id)).quantity).toBe(1);
+    expect(mocks.materials).not.toHaveBeenCalled();
+    expect(mocks.provider).not.toHaveBeenCalled();
+  });
+
+  it('refunds an empty text fallback and never dispatches FLUX on a legacy true flag', async () => {
+    const t = await account();
+    const job = await create(t.project.id, t.company.id, t.user.id, { prompt: 'Draft', generate_preview: true });
+    await status(job.id, 'FAILED');
+    expect((await linkedEvent(job.id)).quantity).toBe(0);
+    expect(mocks.materials).toHaveBeenCalledTimes(2);
+    expect(mocks.provider).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates concurrent image requests and never rewrites an estimate on a preview-only action', async () => {
+    const t = await account();
+    const input = { prompt: 'Repaint', generate_preview: true, preview_request_id: randomUUID(), image_only: true };
+    mocks.provider.mockResolvedValue(image);
+    const issue = () => create(t.project.id, t.company.id, t.user.id, input);
+    const jobs = await Promise.all([issue(), issue(), issue()]);
+    const id = jobs[0].id;
+    await status(id, 'COMPLETED');
+    expect(jobs.every(job => job.id === id)).toBe(true);
+    expect((await issue()).id).toBe(id);
+    expect(mocks.push).toHaveBeenCalledWith(t.user.id, expect.objectContaining({ hasPreview: true }));
+    expect(await prisma.usageEvent.count({ where: { userId: t.user.id, metricCode: 'AI_GENERATION' } })).toBe(1);
+    expect(mocks.provider).toHaveBeenCalledOnce();
+    expect(mocks.materials).not.toHaveBeenCalled();
+    await expect(create(t.project.id, t.company.id, t.user.id, { ...input, prompt: 'Another' })).rejects.toThrow('already used');
+  });
+
+  it('runs one FLUX request for the opted-in wizard with a local draft and skips cloud text', async () => {
+    const t = await account();
+    mocks.provider.mockResolvedValue(image);
+    const gen = await create(t.project.id, t.company.id, t.user.id, {
+      prompt: 'Paint', generate_preview: true, preview_request_id: randomUUID(), device_draft: deviceDraft,
+    });
+    await status(gen.id, 'COMPLETED');
+    await vi.waitFor(async () => expect(await prisma.estimateLineItem.count({
+      where: { estimate: { projectId: t.project.id } },
+    })).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    expect(mocks.provider).toHaveBeenCalledOnce();
+    expect(mocks.materials).not.toHaveBeenCalled();
   });
 
   it('rolls failure and refund back together, then lets the reaper retry from persisted linkage', async () => {

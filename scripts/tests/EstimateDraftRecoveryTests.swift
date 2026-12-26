@@ -193,7 +193,7 @@ private final class RecoveryCreationService: EstimateCreationServing, @unchecked
     var templateShouldFail = false
     func listClients() async throws -> [Client] { [Client.sample] }
     func createProject(request: ProjectCreationRequest) async throws -> Project { projectCalls += 1; return Project.sample }
-    func createEstimate(projectId: String, title: String, method: EstimateCreationMethod) async throws -> Estimate { estimateCalls += 1; return Estimate.sample }
+    func createEstimate(project: Project, title: String, method: EstimateCreationMethod) async throws -> Estimate { estimateCalls += 1; return Estimate.sample }
     func createEstimateFromTemplate(projectId: String, title: String, templateId: String, requestId: String) async throws -> Estimate {
         templateRequests.append(requestId)
         templateInputs.append("\(templateId):\(title)")

@@ -32,10 +32,7 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
     let websiteUrl: String?
     let taxLabel: String?
     let appearanceMode: String?
-    /// Company-wide default for whether new projects generate an AI design
-    /// preview image. A contractor can switch this off so every estimate is
-    /// text-only by default; per-project and per-generation overrides still
-    /// win. Service-trade project types ignore this and always seed off.
+    /// Compatibility with legacy company records. New preview requests always start off.
     let defaultAiPreviewEnabled: Bool
     let createdAt: Date
     let updatedAt: Date
@@ -104,7 +101,7 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
         websiteUrl = try c.decodeIfPresent(String.self, forKey: .websiteUrl)
         taxLabel = try c.decodeIfPresent(String.self, forKey: .taxLabel)
         appearanceMode = try c.decodeIfPresent(String.self, forKey: .appearanceMode)
-        defaultAiPreviewEnabled = try c.decodeIfPresent(Bool.self, forKey: .defaultAiPreviewEnabled) ?? true
+        defaultAiPreviewEnabled = try c.decodeIfPresent(Bool.self, forKey: .defaultAiPreviewEnabled) ?? false
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
     }
@@ -136,7 +133,7 @@ struct Company: Codable, Identifiable, Hashable, Sendable {
         websiteUrl: String?,
         taxLabel: String?,
         appearanceMode: String? = nil,
-        defaultAiPreviewEnabled: Bool = true,
+        defaultAiPreviewEnabled: Bool = false,
         createdAt: Date,
         updatedAt: Date
     ) {

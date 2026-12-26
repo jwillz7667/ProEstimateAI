@@ -131,7 +131,7 @@ struct MaterialSuggestionsSection: View {
             Text("No material suggestions yet")
                 .font(TypographyTokens.subheadline)
                 .foregroundStyle(.secondary)
-            Text("Generate an AI preview to get material recommendations.")
+            Text("Create an estimate below to add materials. An image preview is optional.")
                 .font(TypographyTokens.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

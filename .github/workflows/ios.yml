@@ -103,6 +103,9 @@ jobs:
       - name: Run manual estimate editing regressions
         run: scripts/tests/run-estimate-editor-regressions.sh
 
+      - name: Check Apple draft routing and explicit preview consent
+        run: scripts/tests/run-ai-routing-regressions.sh
+
       - name: Run direct estimate creation regressions
         run: scripts/tests/run-estimate-creation-regressions.sh
 

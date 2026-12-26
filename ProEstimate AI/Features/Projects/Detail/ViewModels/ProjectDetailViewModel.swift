@@ -28,6 +28,7 @@ final class ProjectDetailViewModel {
     // MARK: - Generation State
 
     var isGenerating: Bool = false
+    private(set) var isGeneratingAIEstimate = false
     var currentGenerationStage: Int = 0
 
     /// Long-running observer of the App-level generation lifecycle
@@ -279,31 +280,25 @@ final class ProjectDetailViewModel {
 
     var generationPaywall: PaywallDecision?
 
-    func startGeneration(prompt: String? = nil, materials: [MaterialSpec]? = nil) async {
+    func requestPreview(prompt: String) async {
         // Multiple taps can arrive before SwiftUI redraws the loading state.
-        guard !isGenerating, let project else { return }
+        guard !isGenerating, !isGeneratingAIEstimate, !isLoading, !Task.isCancelled,
+              !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let project else { return }
         errorMessage = nil
 
         isGenerating = true
         currentGenerationStage = 0
         startProgressSimulation()
 
-        let effectivePrompt = prompt ?? project.description ?? "Generate a remodel preview for \(project.title)"
-
-        // If the user has selected materials from a prior generation, pass them so the
-        // new image reflects the chosen finishes.
-        let effectiveMaterials: [MaterialSpec]? = materials ?? {
-            let selected = selectedMaterials
-            guard !selected.isEmpty else { return nil }
-            return selected.map { MaterialSpec(from: $0) }
-        }()
-
+        let finishes = selectedMaterials.map { MaterialSpec(from: $0) }
         do {
             let generation = try await generationService.startGeneration(
-                projectId: project.id,
-                prompt: effectivePrompt,
-                materials: effectiveMaterials,
-                generatePreview: project.aiPreviewEnabled
+                project: project,
+                prompt: prompt,
+                materials: finishes.isEmpty ? nil : finishes,
+                generatePreview: true,
+                imageOnly: true
             )
             // The backend has reserved the paid allowance inside the gate's
             // transaction; mirror that locally so the next tap reflects
@@ -335,6 +330,12 @@ final class ProjectDetailViewModel {
         } catch {
             stopProgressSimulation()
             isGenerating = false
+            guard !Task.isCancelled else { return }
+            // A lost response may already have queued a render. Reload history
+            // before enabling another explicit request.
+            if let apiError = error as? APIError, apiError.creationWriteIsUnconfirmed {
+                await loadProject(id: project.id)
+            }
             errorMessage = error.localizedDescription
         }
     }
@@ -502,21 +503,27 @@ final class ProjectDetailViewModel {
 
     // MARK: - AI-Generated Estimate
 
-    /// POST /v1/estimates/generate — asks the backend to use Gemini with a
-    /// specialized estimator system prompt to produce a full, professional
-    /// estimate (title, overview, materials + labor + other line items,
-    /// assumptions, exclusions, terms) grounded in the project's selected
-    /// materials, the company's branding, and any configured pricing
-    /// profile. The backend persists the estimate + every line item, so on
-    /// success the caller can navigate directly to the editor.
-    func generateAIEstimate() async -> Estimate? {
-        guard let project else { return nil }
+    /// Estimates and images are separate operations, including on older
+    /// projects that still have the preview flag set.
+    func generateAIEstimate(backup: EstimateBackupConsent) async -> Estimate? {
+        guard !isGenerating, !isGeneratingAIEstimate, !isLoading, !Task.isCancelled,
+              let project else { return nil }
+        isGeneratingAIEstimate = true
+        defer { isGeneratingAIEstimate = false }
+        let service = EstimateCreationService(apiClient: apiClient, router: .init(consent: backup))
         await finishMaterialSelections()
         do {
-            let body = GenerateAIEstimateBody(projectId: project.id)
-            let estimate: Estimate = try await apiClient.request(.generateAIEstimate(body: body))
-            estimates.insert(estimate, at: 0)
+            try Task.checkCancellation()
+            let estimate = try await service.createAIEstimate(
+                project: project,
+                materials: selectedMaterials.map { MaterialSpec(from: $0) }
+            )
+            try Task.checkCancellation()
+            guard self.project?.id == project.id else { return nil }
+            if !estimates.contains(where: { $0.id == estimate.id }) { estimates.insert(estimate, at: 0) }
             return estimate
+        } catch is CancellationError {
+            return nil
         } catch let APIError.paywall(decision) {
             // A subscriber at a usage cap gets the plan-limit alert with its
             // reset time; a free account gets the paywall. Never a generic
@@ -524,7 +531,13 @@ final class ProjectDetailViewModel {
             generationPaywall = decision
             return nil
         } catch {
-            errorMessage = error.localizedDescription
+            guard !Task.isCancelled, self.project?.id == project.id else { return nil }
+            if let apiError = error as? APIError, apiError.creationWriteIsUnconfirmed {
+                await loadEstimates(projectId: project.id)
+                errorMessage = String(localized: "Check your saved estimates before trying again.") + " " + error.localizedDescription
+            } else {
+                errorMessage = error.localizedDescription
+            }
             return nil
         }
     }
@@ -612,9 +625,10 @@ final class ProjectDetailViewModel {
         generations.first { $0.status == .completed }
     }
 
-    /// Whether AI-generated estimates exist (auto-created after generation).
-    var hasAIEstimate: Bool {
-        !estimates.isEmpty && hasCompletedGenerations
+    /// A standalone image may coexist with a manual estimate. It does
+    /// not imply the estimate was generated or changed.
+    var hasEstimateWithSuggestions: Bool {
+        !estimates.isEmpty && !materials.isEmpty && hasCompletedGenerations
     }
 
     /// The most recent estimate (typically the auto-created AI estimate).
@@ -663,16 +677,6 @@ final class ProjectDetailViewModel {
 
 /// Body sent to POST /estimates to create a new estimate for a project.
 private struct CreateEstimateBody: Encodable, Sendable {
-    let projectId: String
-
-    enum CodingKeys: String, CodingKey {
-        case projectId = "project_id"
-    }
-}
-
-/// Body sent to POST /estimates/generate to AI-generate a full professional
-/// estimate from the project context, selected materials, and company data.
-private struct GenerateAIEstimateBody: Encodable, Sendable {
     let projectId: String
 
     enum CodingKeys: String, CodingKey {

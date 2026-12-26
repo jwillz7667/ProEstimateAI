@@ -1,6 +1,436 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Review your suggested materials and labor." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa las sugerencias de materiales y mano de obra."
+          }
+        }
+      }
+    },
+    "Estimate suggestions ready" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sugerencias de presupuesto listas"
+          }
+        }
+      }
+    },
+    "Preview ready" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista previa lista"
+          }
+        }
+      }
+    },
+    "Your AI preview is ready to review." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya puedes revisar la vista previa generada con IA."
+          }
+        }
+      }
+    },
+    "Open the saved project and check the lawn area before estimating." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre el proyecto guardado y comprueba la superficie del césped antes de calcular el presupuesto."
+          }
+        }
+      }
+    },
+    "Add a before photo or turn off the image preview to create a text-only estimate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade una foto del estado actual o desactiva la vista previa para crear un presupuesto sin imagen."
+          }
+        }
+      }
+    },
+    "Your project is saved. Retry to upload the remaining photos." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu proyecto se ha guardado. Vuelve a intentarlo para subir las fotos restantes."
+          }
+        }
+      }
+    },
+    "Open the saved project to check for results before trying again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre el proyecto guardado y revisa los resultados antes de volver a intentarlo."
+          }
+        }
+      }
+    },
+    "Create with preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear con vista previa"
+          }
+        }
+      }
+    },
+    "Add a before photo so FLUX can show the proposed changes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade una foto del estado actual para que FLUX muestre los cambios propuestos."
+          }
+        }
+      }
+    },
+    "Include a FLUX preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir una vista previa con FLUX"
+          }
+        }
+      }
+    },
+    "Only for this request. Your instructions and a project photo, if available, go to fal.ai to generate one image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo para esta solicitud. Se enviarán a fal.ai tus instrucciones y una foto del proyecto, si la hay, para generar una imagen."
+          }
+        }
+      }
+    },
+    "Optional image preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista previa opcional"
+          }
+        }
+      }
+    },
+    "Visualize the remodel with FLUX. Your estimates stay unchanged." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visualiza la remodelación con FLUX. Tus presupuestos se mantendrán sin cambios."
+          }
+        }
+      }
+    },
+    "Create preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear vista previa"
+          }
+        }
+      }
+    },
+    "Generate FLUX preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generar vista previa con FLUX"
+          }
+        }
+      }
+    },
+    "Create another preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear otra vista previa"
+          }
+        }
+      }
+    },
+    "Check your saved estimates before trying again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa tus presupuestos guardados antes de volver a intentarlo."
+          }
+        }
+      }
+    },
+    "Generate AI estimate · Pro" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generar presupuesto con IA · Pro"
+          }
+        }
+      }
+    },
+    "Create an estimate below to add materials. An image preview is optional." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea un presupuesto a continuación para añadir materiales. La vista previa es opcional."
+          }
+        }
+      }
+    },
+    "Latest estimate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Último presupuesto"
+          }
+        }
+      }
+    },
+    "Preparing estimate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparando presupuesto"
+          }
+        }
+      }
+    },
+    "Materials and labor" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Materiales y mano de obra"
+          }
+        }
+      }
+    },
+    "Check progress" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consultar progreso"
+          }
+        }
+      }
+    },
+    "Stay on this screen while your project is saved." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quédate en esta pantalla mientras se guarda tu proyecto."
+          }
+        }
+      }
+    },
+    "Create with AI" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear con IA"
+          }
+        }
+      }
+    },
+    "Save Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar proyecto"
+          }
+        }
+      }
+    },
+    "Generating AI estimate…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generando presupuesto con IA…"
+          }
+        }
+      }
+    },
+    "Generating preview" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generando vista previa"
+          }
+        }
+      }
+    },
+    "AI render of the finished space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen del espacio terminado generada con IA"
+          }
+        }
+      }
+    },
+    "Creating project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creando proyecto"
+          }
+        }
+      }
+    },
+    "Saving project details" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardando detalles del proyecto"
+          }
+        }
+      }
+    },
+    "Uploading photos" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subiendo fotos"
+          }
+        }
+      }
+    },
+    "Securing your before-photos" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardando las fotos del estado actual"
+          }
+        }
+      }
+    },
+    "Apple Intelligence drafts on this device when available. DeepSeek can process the scope as a backup. Uses one AI estimate allowance. No image is generated." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence prepara el borrador en tu dispositivo cuando está disponible. DeepSeek puede procesar el alcance del trabajo como alternativa. Se descuenta un presupuesto con IA. No se genera ninguna imagen."
+          }
+        }
+      }
+    },
+    "Request a FLUX design preview when you want to show the proposed changes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solicita una vista previa del diseño con FLUX para mostrar los cambios propuestos."
+          }
+        }
+      }
+    },
+    "Apple Intelligence declined this request. Revise the scope or create a manual estimate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence rechazó la solicitud. Revisa el alcance del trabajo o crea un presupuesto manual."
+          }
+        }
+      }
+    },
+    "Apple Intelligence drafts on this device first. We’ll ask before using DeepSeek as a backup. Requires Pro or an active trial." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence intenta preparar el borrador en tu dispositivo. Te pediremos permiso antes de usar DeepSeek como alternativa. Requiere Pro o una prueba activa."
+          }
+        }
+      }
+    },
+    "Save your project, photos and notes for free. Build an estimate manually from the project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda tu proyecto, fotos y notas gratis. Crea un presupuesto manual desde el proyecto."
+          }
+        }
+      }
+    },
+    "Use DeepSeek for this estimate?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar DeepSeek para este presupuesto?"
+          }
+        }
+      }
+    },
+    "Use DeepSeek once" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar DeepSeek una vez"
+          }
+        }
+      }
+    },
+    "Apple Intelligence couldn’t prepare this draft. Allow ProEstimate to send the job description, measurements, materials, pricing settings and ZIP code to DeepSeek for this estimate? Photos are excluded." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence no pudo preparar el borrador. ¿Permites que ProEstimate envíe a DeepSeek la descripción del trabajo, las medidas, los materiales, la configuración de precios y el código postal para este presupuesto? No se enviarán fotos."
+          }
+        }
+      }
+    },
+    "No estimate was requested from DeepSeek. You can create a manual estimate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se solicitó ningún presupuesto a DeepSeek. Puedes crear un presupuesto manual."
+          }
+        }
+      }
+    },
     "auth.restore.error" : {
       "comment" : "Shown when session restore cannot reach the server; credentials are retained and the user can retry.",
       "localizations" : {
@@ -838,9 +1268,6 @@
       }
     },
     "AI Preview" : {
-
-    },
-    "AI Previews" : {
 
     },
     "AI Prompt" : {
@@ -2734,33 +3161,6 @@
       "comment" : "The letter \"G\" used in the \"Sign in with Google\" button.",
       "isCommentAutoGenerated" : true
     },
-    "Generate AI design preview" : {
-      "comment" : "A toggle that lets you choose whether to generate an AI design preview alongside your estimate.",
-      "isCommentAutoGenerated" : true
-    },
-    "Generate AI design previews" : {
-
-    },
-    "Generate an AI preview to get material recommendations." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Genera una previsualización con IA para obtener recomendaciones de materiales."
-          }
-        }
-      }
-    },
-    "Generate an AI-powered remodel preview based on your photos and description." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Genera una previsualización de remodelación con IA basada en tus fotos y descripción."
-          }
-        }
-      }
-    },
     "Generated %@" : {
 
     },
@@ -3781,10 +4181,6 @@
         }
       }
     },
-    "No Vision Yet" : {
-      "comment" : "A title displayed when the user has not yet generated an AI-powered remodel preview.",
-      "isCommentAutoGenerated" : true
-    },
     "Not included" : {
       "localizations" : {
         "es" : {
@@ -3863,9 +4259,6 @@
           }
         }
       }
-    },
-    "On generates a before/after design image alongside the estimate. Turn off for service calls (plumbing, cleaning, repairs) where there's nothing to redesign — you'll still get an itemized materials and labor estimate." : {
-
     },
     "Open project anyway" : {
       "comment" : "A button that opens a project that failed to generate.",
@@ -5193,9 +5586,6 @@
         }
       }
     },
-    "Retry preview" : {
-
-    },
     "Returns to sign in" : {
       "comment" : "An accessibility hint for the \"Back\" button in the toolbar of the sign-up view.",
       "isCommentAutoGenerated" : true,
@@ -6105,9 +6495,6 @@
         }
       }
     },
-    "Text-only estimate" : {
-
-    },
     "The default profile is used when creating new estimates. Tap a profile to edit." : {
       "comment" : "A footer description below the list of pricing profiles, explaining that the default profile is used when creating new estimates and that users can tap on a profile to edit it.",
       "extractionState" : "stale",
@@ -6186,9 +6573,6 @@
           }
         }
       }
-    },
-    "This project skips the AI design preview. You'll still get itemized materials and labor below. To turn the before/after preview on, edit the project and enable “Generate AI design preview.”" : {
-
     },
     "This rate is applied to new line items by default. You can override per-item in the estimate editor." : {
       "comment" : "A footer description under the \"Default Tax Rate\" section of the tax settings view, explaining that the default tax rate is applied to new line items by default, and that users can override this rate for each individual",
@@ -6610,9 +6994,6 @@
         }
       }
     },
-    "When on, new remodel estimates generate a before/after design image. Turn off to make every estimate text-only by default — you'll still get itemized materials and labor. Service jobs like plumbing, cleaning, and repairs always skip the image. You can override this per project." : {
-
-    },
     "x" : {
       "comment" : "A text character that appears between the quantity and the unit cost in a line item.",
       "extractionState" : "stale",
@@ -6625,10 +7006,6 @@
           }
         }
       }
-    },
-    "You can leave this screen at any time — your project keeps generating in the background." : {
-      "comment" : "A footnote that explains that the user can leave the screen and that the project will continue to generate in the background.",
-      "isCommentAutoGenerated" : true
     },
     "You can manage or cancel your subscription at any time in your Apple ID account settings (Settings > Apple ID > Subscriptions)." : {
       "comment" : "A text that instructs users on how to manage or cancel their subscriptions.",

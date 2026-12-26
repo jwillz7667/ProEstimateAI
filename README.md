@@ -24,7 +24,7 @@
 
 ## Overview
 
-ProEstimate AI turns a single job-site photo into a fully costed estimate, branded proposal, and billable invoice — in the time it used to take to open a spreadsheet. A contractor uploads photos of a space, the app generates a photoreal AI remodel preview, auto-suggests materials and labor with quality tiers, and produces a sendable estimate. Approved estimates convert to invoices with one tap.
+ProEstimate AI helps contractors turn job notes and measurements into editable estimates, branded proposals and invoices. Apple Intelligence drafts on supported devices. Contractors can choose a DeepSeek backup or request a FLUX remodel preview separately.
 
 Built as a native iOS application with a TypeScript backend. Shipping on the App Store for iOS 26.4+. Backend runs on Railway with managed PostgreSQL and Redis.
 
@@ -63,16 +63,9 @@ Built as a native iOS application with a TypeScript backend. Shipping on the App
 
 ## How it works
 
-```
-Photo upload  ->  AI remodel preview  ->  Material & labor suggestions
-                                                     |
-                                                     v
-                      Estimate  ->  Proposal (shareable)  ->  Invoice
-```
-
-1. **Capture.** Contractor shoots one or more photos of the space on device. Assets upload to the backend and are stored as base64 in PostgreSQL with immutable cache headers.
-2. **Generate.** With a design preview enabled, the backend tries Google GenAI Nano Banana 2.1 at 1K, then PiAPI Nano Banana 2.1 at 1K by default. PiAPI may try Nano Banana 2 on an initial 404 or 503 for an unavailable model. An accepted or uncertain PiAPI submission stops further renders if its result cannot be retrieved. Explicit safety rejections stop the provider chain. See the [Google model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1) and [PiAPI task documentation](https://piapi.ai/docs/gemini-api/nano-banana-2).
-3. **Price.** DeepSeek suggests materials and labor for contractor review. Turning off **Generate AI design preview** skips image generation. The AI estimate still uses the app's generation allowance and can make separate materials and labor calls. Turn off **Use AI** to save a manual project without either AI service.
+1. **Capture.** Enter the scope and measurements. Selected photos upload to the saved project even if you skip a preview. Manual and template estimates do not use an AI provider.
+2. **Draft.** The app asks the [on-device Apple Foundation Models language model](https://developer.apple.com/documentation/foundationmodels) for structured material and labor suggestions. If the model is unavailable, the scope is too long or the result is unusable, a one-time prompt offers a DeepSeek text backup. Cancelling or a model safety refusal stops the request. Drafts still sync to the API and count toward the same app allowances. Confirm scope, units, rates and local taxes before sharing.
+3. **Preview.** Images default off for every job. Select **Include a FLUX preview** before creation or submit a preview from the project screen. The server makes at most one FLUX.2 Flash submission per preview request ID. A standalone preview leaves the estimate and material selections unchanged.
 4. **Send.** The contractor reviews the auto-built estimate, sends a branded proposal with a shareable approval link, and converts the approved estimate into an invoice with tracking for partial payments and overdue balances.
 
 ## Feature highlights
@@ -81,7 +74,7 @@ Photo upload  ->  AI remodel preview  ->  Material & labor suggestions
   <tr>
     <td width="33%" valign="top">
       <b>AI-powered visuals</b><br />
-      <sub>Photoreal before/after renders with configurable quality tiers. Provider abstraction selects the primary AI provider at runtime; fallbacks are transparent to the client.</sub>
+      <sub>Request a FLUX.2 Flash edit of a project photo or a concept image from a description.</sub>
     </td>
     <td width="33%" valign="top">
       <b>Structured estimates</b><br />
@@ -178,7 +171,7 @@ Key architectural decisions:
   <tr>
     <td><b>AI</b></td>
     <td>
-      Google / PiAPI Nano Banana 2.1 &middot; optional fal.ai FLUX.2 Flash &middot; DeepSeek (materials and labor)
+      Apple Foundation Models &middot; DeepSeek text backup &middot; optional fal.ai FLUX.2 Flash
     </td>
   </tr>
   <tr>
@@ -292,18 +285,25 @@ Backend variables (see `backend/.env.example`):
 | `DATABASE_URL` | yes | PostgreSQL connection string |
 | `JWT_SECRET` | yes | At least 32 characters, access-token signing |
 | `JWT_REFRESH_SECRET` | yes | At least 32 characters, refresh-token signing |
-| `IMAGE_PROVIDER_ORDER` | no | Comma-separated order, defaults to `google,piapi`. Each named provider is tried at most once in the chain, skipping missing keys. |
-| `GOOGLE_AI_API_KEY` | for google | Google GenAI image generation, minimal thinking by default |
-| `PIAPI_API_KEY` | for piapi | PiAPI image generation |
-| `FAL_KEY` | for fal | FLUX.2 Flash generation and photo edits, only if `fal` is in the order |
-| `DEEPSEEK_API_KEY` | for AI text | Materials, labor and estimates. Configure separately on the web server for support chat. |
+| `FAL_KEY` | for previews | FLUX.2 Flash through fal.ai. Missing credentials fail a requested image without contacting another provider. |
+| `DEEPSEEK_API_KEY` | for cloud text | Backup for iOS estimates. Older clients still use server text. Configure separately for web support chat. |
 | `DEEPSEEK_MODEL` | no | Defaults to `deepseek-flash` with thinking disabled. Set on each server independently. |
 | `GOOGLE_PLACES_API_KEY` | no | Address autocomplete |
 | `REDIS_URL` | recommended | Distributed rate-limit counters; falls back to in-memory |
 | `RESEND_API_KEY` | no | Transactional email |
 | `NODE_ENV` | no | `development` / `production` |
 
-Image previews require at least one configured provider in the order. Keep credentials on the servers. Check account access, [fal edit costs](https://fal.ai/models/fal-ai/flux-2/flash/edit), [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing), and the privacy implications of sharing a reference photo before changing providers. Additional attempts can be billable. The [DeepSeek changelog](https://api-docs.deepseek.com/updates/) scheduled the old `deepseek-chat` alias for retirement. Check existing overrides and compare structured outputs, token counts, latency and estimate quality on synthetic jobs before rollout.
+Keep provider credentials on the servers. Review [fal edit costs](https://fal.ai/models/fal-ai/flux-2/flash/edit) and [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing). Existing image order variables, Google image credentials and PiAPI credentials have no effect. Google Maps and sign-in configuration are independent.
+
+### AI request contract and upgrade order
+
+Deploy and verify the API before distributing the new app. New paths prevent an older API from silently discarding a device draft and starting a paid request. Both routes require authentication and use the existing subscription gate, daily attempt limits and company ownership checks.
+
+- `POST /v1/estimates/generate/draft` takes `project_id` with either a validated `device_draft` or explicit `allow_cloud_text: true`.
+- `POST /v1/projects/:projectId/generations/request` takes a prompt with the same choice of text source for wizard jobs. Only `generate_preview: true` plus a fresh `preview_request_id` UUID requests FLUX. Reuse the ID for delivery retries. A standalone `image_only: true` request forbids both text sources.
+- The earlier estimate and generation routes remain available. A legacy Boolean can come from an automatic preference, so it alone cannot trigger a render. Older apps require an upgrade to request new images. Previously saved previews remain accessible.
+- Device output contains a short overview, assumptions, exclusions, up to ten materials and one to six labor tasks. The server validates it, applies pricing safeguards and saves editable records. Device inference incurs no text API call. This is not an offline save or a subscription bypass.
+- Run `scripts/tests/run-ai-routing-regressions.sh` for transport, fallback approval and cancellation tests. Test the iOS 26.4+ build on eligible and unsupported hardware before release. Verify English and Spanish estimates, a refused request and explicit FLUX access using synthetic inputs in staging.
 
 ## Engineering conventions
 

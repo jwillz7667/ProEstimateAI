@@ -19,10 +19,8 @@ struct ProjectCreationRequest: Codable, Sendable {
     let squareFootage: Decimal?
     let dimensions: String?
     let language: String?
-    /// Whether the project generates an AI design preview. nil → omit the
-    /// key so the backend applies its default (service trades off, visual
-    /// types follow the company default). Sent explicitly from the wizard
-    /// and the edit sheet so the user's choice is honored.
+    /// Legacy project metadata. Creation sends false, editing omits it.
+    /// A preview is authorized only on its individual generation request.
     let aiPreviewEnabled: Bool?
     // Recurring contract terms — only sent for projects the wizard
     // configured as recurring (LAWN_CARE today). All optional so a
@@ -78,6 +76,28 @@ struct ProjectCreationRequest: Codable, Sendable {
         try c.encode(visitsPerMonth, forKey: .visitsPerMonth)
         try c.encode(contractMonths, forKey: .contractMonths)
         try c.encode(recurrenceStartDate, forKey: .recurrenceStartDate)
+    }
+}
+
+/// The creation wizard owns one operation. A stored company or project
+/// preference never authorizes an image. Once a request starts, only its
+/// status can be retried, even if its response was lost.
+struct ProjectGenerationSelection: Sendable {
+    var useAI = false {
+        didSet { if !useAI { wantsPreview = false } }
+    }
+    private var wantsPreview = false
+    private(set) var submitted = false
+
+    var includePreview: Bool {
+        get { useAI && wantsPreview }
+        set { wantsPreview = useAI && newValue }
+    }
+
+    mutating func beginSubmission() -> Bool {
+        guard useAI, !submitted else { return false }
+        submitted = true
+        return true
     }
 }
 

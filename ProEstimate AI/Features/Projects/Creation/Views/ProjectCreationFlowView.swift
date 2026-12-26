@@ -10,14 +10,21 @@ import SwiftUI
 struct ProjectCreationFlowView: View {
     /// Fires when the project + AI generation pipeline completes (or
     /// the user opts to open the project anyway after a soft failure).
-    /// The second parameter is kept for backward compatibility with the
-    /// old auto-generate handoff; in this flow it's always `false`
-    /// because the save/optional-AI pipeline is already handled by the wizard.
-    var onProjectCreated: ((_ projectId: String, _ autoGenerate: Bool) -> Void)?
+    var onProjectCreated: ((_ projectId: String) -> Void)?
 
-    @State private var viewModel = ProjectCreationViewModel()
+    @State private var viewModel: ProjectCreationViewModel
+    @State private var backup: EstimateBackupConsent
+
+    init(onProjectCreated: ((String) -> Void)? = nil) {
+        self.onProjectCreated = onProjectCreated
+        let consent = EstimateBackupConsent()
+        _backup = State(initialValue: consent)
+        _viewModel = State(initialValue: ProjectCreationViewModel(
+            generationService: LiveGenerationService(router: .init(consent: consent))
+        ))
+    }
+
     @Environment(\.dismiss) private var dismiss
-    @Environment(AppState.self) private var appState
     @Environment(EntitlementStore.self) private var entitlementStore
     @Environment(FeatureGateCoordinator.self) private var featureGate
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -60,6 +67,7 @@ struct ProjectCreationFlowView: View {
             .interactiveDismissDisabled(viewModel.isPipelineRunning)
         }
         .tint(ColorTokens.primaryOrange)
+        .estimateBackupPrompt(backup)
         .sheet(item: $activePaywall) { decision in
             PaywallHostView(decision: decision) {
                 activePaywall = nil
@@ -82,13 +90,6 @@ struct ProjectCreationFlowView: View {
             hasConfiguredDefaults = true
             viewModel.shouldGenerateAI = entitlementStore.hasProAccess
             viewModel.canUsePaidMaps = entitlementStore.hasProAccess
-            // Seed the wizard's per-project AI-preview toggle from the
-            // company-wide default. The VM reads this lazily for remodel
-            // trades; service trades ignore it and stay off. Seed this draft
-            // once so returning from a paywall never overwrites its choices.
-            if let company = appState.currentCompany {
-                viewModel.companyDefaultGeneratesImage = company.defaultAiPreviewEnabled
-            }
         }
         .onChange(of: entitlementStore.hasProAccess) { _, hasAccess in
             viewModel.canUsePaidMaps = hasAccess
@@ -121,7 +122,7 @@ struct ProjectCreationFlowView: View {
             ProjectGeneratingStep(viewModel: viewModel) { projectId in
                 // Pipeline complete (or "open anyway" tapped). Hand off
                 // to the caller and dismiss the wizard.
-                onProjectCreated?(projectId, false)
+                onProjectCreated?(projectId)
                 dismiss()
             }
         }
@@ -171,21 +172,30 @@ struct ProjectCreationFlowView: View {
         }
     }
 
+    private var forwardButtonTitle: String {
+        if viewModel.includePreview { return String(localized: "Create with preview") }
+        return viewModel.shouldGenerateAI ? String(localized: "Create with AI") : String(localized: "Save Project")
+    }
+
     @ViewBuilder
     private var forwardButton: some View {
         if viewModel.isLastInputStep {
             PrimaryCTAButton(
-                title: viewModel.shouldGenerateAI ? "Create with AI" : "Save Project",
+                title: forwardButtonTitle,
                 icon: viewModel.shouldGenerateAI ? "sparkles" : "checkmark",
                 isLoading: viewModel.isPipelineRunning,
                 isDisabled: !viewModel.canProceed || viewModel.isPipelineRunning
             ) {
-                if viewModel.shouldGenerateAI,
-                   case let .blocked(decision) = featureGate.guardGeneratePreview() {
-                    present(decision)
-                } else {
-                    viewModel.enterGeneratingStep()
+                if viewModel.shouldGenerateAI {
+                    let access = viewModel.includePreview
+                        ? featureGate.guardGeneratePreview()
+                        : featureGate.guardGenerateAIEstimate()
+                    if case let .blocked(decision) = access {
+                        present(decision)
+                        return
+                    }
                 }
+                viewModel.enterGeneratingStep()
             }
         } else {
             PrimaryCTAButton(

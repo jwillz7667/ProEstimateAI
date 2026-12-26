@@ -5,17 +5,31 @@ import Foundation
 final class LiveGenerationService: GenerationServiceProtocol, Sendable {
     private let apiClient: APIClientProtocol
 
-    init(apiClient: APIClientProtocol = APIClient.shared) {
+    private let router: EstimateDraftRouter
+
+    init(apiClient: APIClientProtocol = APIClient.shared, router: EstimateDraftRouter = .init()) {
+        self.router = router
         self.apiClient = apiClient
     }
 
     // MARK: - GenerationServiceProtocol
 
-    func startGeneration(projectId: String, prompt: String, materials: [MaterialSpec]? = nil, generatePreview: Bool? = nil) async throws -> AIGeneration {
-        let body = GenerationRequestBody(prompt: prompt, materials: materials, generatePreview: generatePreview)
-        return try await apiClient.request(
-            .createGeneration(projectId: projectId, body: body)
+    func startGeneration(
+        project: Project, prompt: String, materials: [MaterialSpec]?,
+        generatePreview: Bool, imageOnly: Bool
+    ) async throws -> AIGeneration {
+        try Task.checkCancellation()
+        guard !imageOnly || generatePreview else { throw CancellationError() }
+        let sessionId = TokenStore.shared.sessionIdentifier
+        let draft = imageOnly ? nil : try await router.draft(for: project, prompt: prompt, materials: materials ?? [])
+        try Task.checkCancellation()
+        guard sessionId == TokenStore.shared.sessionIdentifier else { throw APIError.unauthorized }
+        let body = GenerationRequestBody(
+            prompt: prompt, materials: materials, generatePreview: generatePreview,
+            previewRequestId: generatePreview ? UUID().uuidString : nil,
+            imageOnly: imageOnly, deviceDraft: draft, allowCloudText: !imageOnly && draft == nil
         )
+        return try await apiClient.request(.createGeneration(projectId: project.id, body: body))
     }
 
     func getGenerationStatus(id: String) async throws -> AIGeneration {
@@ -29,13 +43,14 @@ final class LiveGenerationService: GenerationServiceProtocol, Sendable {
 
 // MARK: - Request Body
 
-/// Body for the POST /projects/:id/generations endpoint.
-/// The encoder uses `.convertToSnakeCase`, so `prompt` stays as `"prompt"`
-/// and `generatePreview` is emitted as `generate_preview`. A `nil`
-/// `generatePreview` is omitted (synthesized `encodeIfPresent`), letting the
-/// backend fall back to the project's `aiPreviewEnabled` flag.
+/// The ID is generated only for an explicit opt-in and stays the same
+/// across transport/authentication retries of the encoded request.
 private struct GenerationRequestBody: Encodable, Sendable {
     let prompt: String
     let materials: [MaterialSpec]?
-    let generatePreview: Bool?
+    let generatePreview: Bool
+    let previewRequestId: String?
+    let imageOnly: Bool
+    let deviceDraft: DeviceEstimateDraft?
+    let allowCloudText: Bool
 }

@@ -52,6 +52,9 @@ describe("fal FLUX.2 Flash", () => {
     expect(url).toBe("https://queue.fal.run/fal-ai/flux-2/flash/edit");
     expect(init.headers.Authorization).toBe("Key fal-test");
     expect(init.headers["X-Fal-Store-IO"]).toBe("0");
+    expect(init.headers["X-Fal-No-Retry"]).toBe("1");
+    expect(JSON.parse(init.headers["X-Fal-Object-Lifecycle-Preference"])).toEqual({ expiration_duration_seconds: 300 });
+    for (const [, options] of fetchMock.mock.calls) expect(options.redirect).toBe("error");
     const body = JSON.parse(init.body);
     expect(body).toMatchObject({ prompt, num_images: 1, enable_prompt_expansion: false, enable_safety_checker: true, output_format: "png" });
     expect(body.image_size.width / body.image_size.height).toBeCloseTo(0.75, 2);
@@ -67,8 +70,8 @@ describe("fal FLUX.2 Flash", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("honors EXIF rotation without changing the displayed photo framing", async () => {
-    const bytes = await sharp(await image(1600, 1200)).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  it.each([5, 6, 7, 8])("honors EXIF orientation %i without changing the displayed photo framing", async (orientation) => {
+    const bytes = await sharp(await image(1600, 1200)).jpeg().withMetadata({ orientation }).toBuffer();
     const fetchMock = mockSuccess(await image(886, 1181));
     expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR", referencePhoto: { base64Data: bytes.toString("base64"), mimeType: "image/jpeg" } })).not.toBeNull();
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -93,7 +96,7 @@ describe("fal FLUX.2 Flash", () => {
   });
 
   it("rejects unreadable or extreme references before billing a task", async () => {
-    for (const bytes of [Buffer.from("invalid"), await image(5000, 500)]) {
+    for (const bytes of [Buffer.from("invalid"), await image(5000, 500), await image(2048, 512), await image(512, 2048)]) {
       expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR", referencePhoto: { base64Data: bytes.toString("base64"), mimeType: "image/png" } })).toBeNull();
     }
     expect(fetch).not.toHaveBeenCalled();
@@ -116,6 +119,7 @@ describe("fal FLUX.2 Flash", () => {
     "http://queue.fal.run/fal-ai/flux-2/requests/test-task/status",
     "https://secret@queue.fal.run/fal-ai/flux-2/requests/test-task/status",
     "https://queue.fal.run/unrelated",
+    "https://queue.fal.run/fal-ai/flux-2/requests/other-task/status",
   ])("never forwards credentials to invalid queue URLs: %s", async (status_url) => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ ...task, status_url, cancel_url: "https://evil.example/cancel" }));
     vi.stubGlobal("fetch", fetchMock);
@@ -123,10 +127,30 @@ describe("fal FLUX.2 Flash", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it.each(["http://127.0.0.1/image.png", "https://evil.example/image.png", "https://v3.fal.media.evil.example/image.png"]) ("rejects untrusted image URLs: %s", async (url) => {
+  it.each([
+    "http://127.0.0.1/image.png",
+    "https://evil.example/image.png",
+    "https://v3.fal.media.evil.example/image.png",
+    "https://storage.googleapis.com/falserverless/example_outputs/test.png",
+    "https://api.piapi.ai/image.png",
+  ]) ("rejects untrusted image URLs: %s", async (url) => {
     const fetchMock = mockSuccess(await image(886, 1181), { images: [{ url }] });
     expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR", referencePhoto: source })).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([undefined, [], ["false"], [false, false], null])(
+    "requires exactly one explicit safety verdict, rejecting %j",
+    async (flags) => {
+      const fetchMock = mockSuccess(await image(886, 1181), { has_nsfw_concepts: flags });
+      expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR" })).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("rejects tiny images even when they match the requested aspect ratio", async () => {
+    mockSuccess(await image(16, 9));
+    expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR" })).toBeNull();
   });
 
   it.each([Buffer.from("not an image"), null])("rejects invalid images or altered camera framing", async (invalid) => {
@@ -138,13 +162,14 @@ describe("fal FLUX.2 Flash", () => {
     const fetchMock = mockSuccess(await image(886, 1181));
     fetchMock.mockReset().mockResolvedValueOnce(json(task))
       .mockResolvedValueOnce(json({ status: "COMPLETED" }))
-      .mockResolvedValueOnce(json({ images: [{ url: outputUrl }] }))
+      .mockResolvedValueOnce(json({ images: [{ url: outputUrl }], has_nsfw_concepts: [false] }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) {
         controller.enqueue(new Uint8Array(20 * 1024 * 1024));
         controller.enqueue(new Uint8Array(1));
         controller.close();
       } })));
     expect(await generatePreviewImageFal({ prompt, projectType: "EXTERIOR" })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it.each(["http", "submit", "status", "result"]) ("propagates terminal safety rejection from %s", async (stage) => {

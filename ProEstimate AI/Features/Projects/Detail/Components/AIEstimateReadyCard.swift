@@ -21,7 +21,7 @@ struct AIEstimateReadyCard: View {
                         )
 
                     VStack(alignment: .leading, spacing: SpacingTokens.xxs) {
-                        Text("AI Estimate Ready")
+                        Text("Latest estimate")
                             .font(TypographyTokens.headline)
 
                         Text(estimate.estimateNumber)

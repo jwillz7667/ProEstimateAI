@@ -57,7 +57,7 @@ protocol EstimateCreationFailureClassifying: Error {
 protocol EstimateCreationServing: Sendable {
     func listClients() async throws -> [Client]
     func createProject(request: ProjectCreationRequest) async throws -> Project
-    func createEstimate(projectId: String, title: String, method: EstimateCreationMethod) async throws -> Estimate
+    func createEstimate(project: Project, title: String, method: EstimateCreationMethod) async throws -> Estimate
     func createEstimateFromTemplate(projectId: String, title: String, templateId: String, requestId: String) async throws -> Estimate
     func listEstimates(projectId: String) async throws -> [Estimate]
 }

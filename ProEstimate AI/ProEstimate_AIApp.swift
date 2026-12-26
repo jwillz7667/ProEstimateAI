@@ -332,7 +332,6 @@ struct ProEstimate_AIApp: App {
         appRouter.dashboardPath.append(
             AppDestination.projectDetail(
                 id: payload.projectId,
-                autoGenerate: false,
                 highlightGenerationId: payload.generationId
             )
         )

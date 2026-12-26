@@ -140,15 +140,19 @@ final class GenerationNotificationCenter: NSObject {
         generationId: String,
         projectId: String,
         projectTitle: String?,
+        hasPreview: Bool,
         delay: TimeInterval
     ) async {
         guard await requestPermissionIfNeeded() else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Preview ready"
-        content.body =
-            projectTitle.map { "Your \($0) AI preview is ready to review." }
-                ?? "Your AI preview is ready to review."
+        if hasPreview {
+            content.title = String(localized: "Preview ready")
+            content.body = String(localized: "Your AI preview is ready to review.")
+        } else {
+            content.title = String(localized: "Estimate suggestions ready")
+            content.body = String(localized: "Review your suggested materials and labor.")
+        }
         content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier
         content.userInfo = [

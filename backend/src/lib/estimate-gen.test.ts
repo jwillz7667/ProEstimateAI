@@ -169,6 +169,17 @@ describe("generateEstimate", () => {
     expect(headers.Authorization).toBe("Bearer sk-test");
   });
 
+  it("keeps saved company contact details out of backup prompts", async () => {
+    const post = vi.fn().mockResolvedValue(makeResponse(deepSeekBody(CANNED_ESTIMATE)));
+    vi.stubGlobal("fetch", post);
+    await generateEstimate(baseContext({
+      companyName: "Private contractor", companyPhone: "555-0101", companyEmail: "private@example.test",
+      companyAddress: "Synthetic Street", companyWebsite: "private.example.test",
+    }));
+    const body = String(post.mock.calls[0][1].body);
+    expect(body).not.toMatch(/Private contractor|555-0101|private@example|Synthetic Street|private\.example/);
+  });
+
   it("throws AI_UNCONFIGURED without calling the network when the key is absent", async () => {
     mockEnv.DEEPSEEK_API_KEY = undefined;
     const fetchMock = vi.fn();

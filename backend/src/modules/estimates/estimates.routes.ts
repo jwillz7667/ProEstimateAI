@@ -12,6 +12,7 @@ import { validate } from '../../middleware/validate.middleware';
 import {
   createEstimateSchema,
   generateEstimateSchema,
+  requestedEstimateSchema,
   updateEstimateSchema,
   reviseEstimateSchema,
 } from './estimates.validators';
@@ -31,6 +32,7 @@ router.get('/', asyncHandler(listHandler));
 // `POST /v1/estimates/generate` must appear before `:id` to avoid the id
 // param swallowing the literal "generate" path segment.
 router.post('/generate', validate(generateEstimateSchema), aiEstimateDailyLimit, asyncHandler(generateHandler));
+router.post('/generate/draft', validate(requestedEstimateSchema), aiEstimateDailyLimit, asyncHandler(generateHandler));
 router.get('/:id', asyncHandler(getByIdHandler));
 router.post('/', validate(createEstimateSchema), asyncHandler(createHandler));
 router.patch('/:id', validate(updateEstimateSchema), asyncHandler(updateHandler));

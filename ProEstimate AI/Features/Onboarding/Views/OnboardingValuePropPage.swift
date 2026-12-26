@@ -15,7 +15,7 @@ struct OnboardingValuePropPage: View {
         Benefit(
             icon: "sparkles",
             title: "See it reimagined",
-            subtitle: "Nano Banana generates a photorealistic preview with AI."
+            subtitle: String(localized: "Request a FLUX design preview when you want to show the proposed changes.")
         ),
         Benefit(
             icon: "doc.text.fill",

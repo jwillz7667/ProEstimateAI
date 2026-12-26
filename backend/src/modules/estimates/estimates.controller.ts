@@ -4,6 +4,7 @@ import { parsePagination } from "../../lib/pagination";
 import { param } from "../../lib/params";
 import * as estimatesService from "./estimates.service";
 import { toEstimateDto } from "./estimates.dto";
+import type { GenerateEstimateInput } from "./estimates.validators";
 
 export async function listHandler(req: Request, res: Response) {
   const pagination = parsePagination(
@@ -61,11 +62,12 @@ export async function reviseHandler(req: Request, res: Response) {
 }
 
 export async function generateHandler(req: Request, res: Response) {
-  const projectId = req.body.project_id as string;
+  const { project_id, device_draft }: GenerateEstimateInput = req.body;
   const estimate = await estimatesService.generateAI(
     req.companyId!,
     req.userId!,
-    projectId,
+    project_id,
+    device_draft,
   );
   sendSuccess(res, toEstimateDto(estimate), { statusCode: 201 });
 }

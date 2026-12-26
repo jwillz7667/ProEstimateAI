@@ -24,7 +24,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Measured lawn area in sq ft. Populated by the lawn-measurement
     /// MapKit polygon flow; consumed by the LAWN_CARE prompt module to
     /// quote per-acre material and labor against the actual property.
-    let lawnAreaSqFt: Decimal?
+    var lawnAreaSqFt: Decimal?
     /// Measured roof area in sq ft. Populated by the roof scouting flow
     /// (Google Solar API segments). Consumed by the ROOFING prompt
     /// module which converts to "squares" (100 sq ft) for material
@@ -47,10 +47,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
     /// season growing window).
     let contractMonths: Int?
     let recurrenceStartDate: Date?
-    /// Whether this project generates an AI design preview image. False for
-    /// service trades and projects created while the company-wide image
-    /// default is off — those produce a text-only estimate. The detail
-    /// screen hides the before/after preview section when false.
+    /// Legacy wire value. Only a new, explicit request may start an image.
     let aiPreviewEnabled: Bool
     let createdAt: Date
     let updatedAt: Date
@@ -82,7 +79,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
         case garage
         // Home-service trades. These bid labor + parts without redesigning
         // anything, so they default to no reference photo and no AI image
-        // (see `requiresReferencePhoto` / `defaultGeneratesImage`).
+        // (see `requiresReferencePhoto`).
         case plumbing
         case electrical
         case hvac
@@ -222,14 +219,6 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
             useAI && previewEnabled && !isServiceTrade && self != .lawnCare
         }
 
-        /// Default for whether a new project of this type generates an AI
-        /// design preview image. Service trades default off (nothing is being
-        /// redesigned); every visual type defaults on. Seeds the per-project
-        /// toggle at creation, layered under the company-wide default.
-        var defaultGeneratesImage: Bool {
-            !isServiceTrade
-        }
-
         /// Whether projects of this type are typically recurring service
         /// contracts. Drives the recurrence UI in the project creation
         /// wizard and estimate editor.
@@ -367,9 +356,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
         visitsPerMonth = try c.decodeIfPresent(Decimal.self, forKey: .visitsPerMonth)
         contractMonths = try c.decodeIfPresent(Int.self, forKey: .contractMonths)
         recurrenceStartDate = try c.decodeIfPresent(Date.self, forKey: .recurrenceStartDate)
-        // Older backends omit this; default true so existing visual projects
-        // keep showing their preview.
-        aiPreviewEnabled = try c.decodeIfPresent(Bool.self, forKey: .aiPreviewEnabled) ?? true
+        aiPreviewEnabled = try c.decodeIfPresent(Bool.self, forKey: .aiPreviewEnabled) ?? false
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
         thumbnailURL = try c.decodeIfPresent(URL.self, forKey: .thumbnailURL)
@@ -398,7 +385,7 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
         visitsPerMonth: Decimal? = nil,
         contractMonths: Int? = nil,
         recurrenceStartDate: Date? = nil,
-        aiPreviewEnabled: Bool = true,
+        aiPreviewEnabled: Bool = false,
         createdAt: Date,
         updatedAt: Date,
         thumbnailURL: URL? = nil

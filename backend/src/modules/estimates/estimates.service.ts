@@ -13,9 +13,11 @@ import {
 } from "./estimates.validators";
 import { EstimateStatus, LineItemCategory, Prisma } from "@prisma/client";
 import {
+  estimateFromDeviceDraft,
   generateEstimate,
   type EstimateGenContext,
 } from "../../lib/estimate-gen";
+import type { DeviceDraft } from "../../lib/device-draft";
 import { gateAIAction, runReservedAction } from "../commerce/entitlement-gate";
 import { readProjectQualityTier } from "../../lib/project-quality-tier";
 import { recordUsage } from "../../lib/usage-limits";
@@ -340,6 +342,7 @@ export async function generateAI(
   companyId: string,
   userId: string,
   projectId: string,
+  deviceDraft?: DeviceDraft,
 ) {
   const project = await prisma.project.findFirst({
     where: { id: projectId, companyId },
@@ -428,6 +431,8 @@ export async function generateAI(
           laborRates: defaultPricingProfile.laborRates.map((r) => ({
             category: r.category,
             ratePerHour: Number(r.ratePerHour),
+            rateType: r.rateType,
+            minimumHours: Number(r.minimumHours),
           })),
         }
       : undefined,
@@ -439,7 +444,9 @@ export async function generateAI(
     metric: "ESTIMATE_GENERATED",
   });
   return runReservedAction(reservation, async () => {
-    const generated = await generateEstimate(context);
+    const generated = deviceDraft
+      ? estimateFromDeviceDraft(context, deviceDraft)
+      : await generateEstimate(context);
 
     const normalizedLines = generated.lineItems.map((item) => ({
       ...item, ...normalizeEstimateLineMoney(item.quantity, item.unitCost, item.markupPercent),

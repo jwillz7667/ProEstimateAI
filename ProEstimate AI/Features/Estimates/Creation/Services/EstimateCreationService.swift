@@ -4,7 +4,10 @@ struct EstimateCreationService: EstimateCreationServing {
     private let apiClient: any APIClientProtocol
     private let sessionId: UUID
 
-    init(apiClient: any APIClientProtocol = APIClient.shared) {
+    private let router: EstimateDraftRouter
+
+    init(apiClient: any APIClientProtocol = APIClient.shared, router: EstimateDraftRouter = .init()) {
+        self.router = router
         self.apiClient = apiClient
         sessionId = TokenStore.shared.sessionIdentifier
     }
@@ -18,14 +21,23 @@ struct EstimateCreationService: EstimateCreationServing {
         return try await apiClient.request(.createProject(body: request))
     }
 
-    func createEstimate(projectId: String, title: String, method: EstimateCreationMethod) async throws -> Estimate {
+    func createEstimate(project: Project, title: String, method: EstimateCreationMethod) async throws -> Estimate {
         try requireSession()
-        let body = EstimateCreationBody(projectId: projectId, title: method == .manual ? title : nil)
         switch method {
-        case .manual: return try await apiClient.request(.createEstimate(body: body))
-        case .ai: return try await apiClient.request(.generateAIEstimate(body: body))
+        case .manual:
+            let body = EstimateCreationBody(projectId: project.id, title: title, deviceDraft: nil, allowCloudText: nil)
+            return try await apiClient.request(.createEstimate(body: body))
+        case .ai: return try await createAIEstimate(project: project, materials: [])
         case .template: throw APIError.validation(fields: ["template_id": ["Choose an estimate template."]])
         }
+    }
+
+    func createAIEstimate(project: Project, materials: [MaterialSpec]) async throws -> Estimate {
+        try requireSession()
+        let draft = try await router.draft(for: project, materials: materials)
+        try requireSession()
+        let body = EstimateCreationBody(projectId: project.id, title: nil, deviceDraft: draft, allowCloudText: draft == nil)
+        return try await apiClient.request(.generateAIEstimate(body: body))
     }
 
     func createEstimateFromTemplate(projectId: String, title: String, templateId: String, requestId: String) async throws -> Estimate {
@@ -58,10 +70,14 @@ private struct EstimateTemplateCreationBody: Encodable, Sendable {
 struct EstimateCreationBody: Encodable, Sendable {
     let projectId: String
     let title: String?
+    let deviceDraft: DeviceEstimateDraft?
+    let allowCloudText: Bool?
 
     enum CodingKeys: String, CodingKey {
         case projectId = "project_id"
         case title
+        case deviceDraft = "device_draft"
+        case allowCloudText = "allow_cloud_text"
     }
 }
 

@@ -1,13 +1,6 @@
 import SwiftUI
 
-/// Step 3 of the simplified creation flow. Non-interactive loading view
-/// that runs the full create → upload → generate-image → poll-materials
-/// pipeline. The hero pairs an orange medallion with a continuously
-/// rotating arc spinner; below the title sits a stage-aware rotating
-/// phrase row (~50 construction-themed lines, shuffled, cycling every
-/// 3.5s) so the wait feels like the AI is doing meaningful work.
-/// Falls back gracefully on failure with a retry + "open anyway"
-/// escape hatch.
+/// Show the current pipeline stage. Text-only jobs never display a preview step.
 struct ProjectGeneratingStep: View {
     @Bindable var viewModel: ProjectCreationViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,25 +11,16 @@ struct ProjectGeneratingStep: View {
     var onCompleted: ((_ projectId: String) -> Void)?
 
     @State private var ringRotation: Double = 0
-    @State private var phraseIndex: Int = 0
-    @State private var shuffledPhrases: [String] = []
 
     var body: some View {
         ScrollView {
             VStack(spacing: SpacingTokens.lg) {
                 hero
 
-                if viewModel.shouldGenerateAI {
-                    rotatingPhraseRow.padding(.horizontal, SpacingTokens.md)
-                }
-
-                progressChecklist
-                    .padding(.top, SpacingTokens.xs)
-
                 if case let .failed(message) = viewModel.pipelineStage {
                     failureSection(message: message)
                 } else {
-                    helperFootnote
+                    progressChecklist.padding(.top, SpacingTokens.xs)
                 }
             }
             .padding(.horizontal, SpacingTokens.lg)
@@ -50,12 +34,6 @@ struct ProjectGeneratingStep: View {
             if viewModel.pipelineStage == .idle {
                 await viewModel.runCreationPipeline()
             }
-        }
-        .task(id: reduceMotion) {
-            // Phrase ticker — independent of the pipeline task so it
-            // keeps cycling whether the pipeline is running, queued, or
-            // mid-poll.
-            if !reduceMotion, viewModel.shouldGenerateAI { await runPhraseTicker() }
         }
         .onAppear {
             if !reduceMotion {
@@ -86,11 +64,13 @@ struct ProjectGeneratingStep: View {
                     .foregroundStyle(ColorTokens.primaryText)
                     .multilineTextAlignment(.center)
 
-                Text(heroSubtitle)
-                    .font(TypographyTokens.subheadline)
-                    .foregroundStyle(ColorTokens.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !isFailed && !isComplete {
+                    Text("Stay on this screen while your project is saved.")
+                        .font(TypographyTokens.subheadline)
+                        .foregroundStyle(ColorTokens.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -163,18 +143,6 @@ struct ProjectGeneratingStep: View {
         return "Preparing your project"
     }
 
-    private var heroSubtitle: String {
-        if isFailed { return "Retry the unfinished step, or open your saved project to continue manually." }
-        if !viewModel.shouldGenerateAI { return "Saving your project details and photos. No AI credit or subscription is required." }
-        if isComplete { return "Opening your project now…" }
-        switch viewModel.pipelineStage {
-        case .generatingMaterials:
-            return "Generating your materials list and labor estimate. Almost there…"
-        default:
-            return "This usually takes about a minute. Stay on this screen and we'll have everything ready for you."
-        }
-    }
-
     private var isFailed: Bool {
         if case .failed = viewModel.pipelineStage { return true }
         return false
@@ -182,65 +150,6 @@ struct ProjectGeneratingStep: View {
 
     private var isComplete: Bool {
         viewModel.pipelineStage == .completed
-    }
-
-    // MARK: - Rotating Phrase Row
-
-    private var rotatingPhraseRow: some View {
-        let phrase = currentPhrase
-        return Text(phrase)
-            .font(TypographyTokens.callout)
-            .fontWeight(.medium)
-            .foregroundStyle(ColorTokens.primaryOrange)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
-            .id(phrase) // forces transition on phrase change
-            .transition(
-                .asymmetric(
-                    insertion: .opacity.combined(with: .move(edge: .bottom)),
-                    removal: .opacity.combined(with: .move(edge: .top))
-                )
-            )
-            .accessibilityLabel("Status: \(phrase)")
-    }
-
-    private var currentPhrase: String {
-        guard !shuffledPhrases.isEmpty else { return Self.constructionPhrases.first ?? "" }
-        return shuffledPhrases[phraseIndex % shuffledPhrases.count]
-    }
-
-    private func runPhraseTicker() async {
-        // Initialize with a shuffled deck so the first phrase the user
-        // sees varies between sessions.
-        if shuffledPhrases.isEmpty {
-            shuffledPhrases = Self.constructionPhrases.shuffled()
-        }
-
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(3.5))
-            if Task.isCancelled { return }
-            // Once the pipeline is fully done or has hard-failed, stop
-            // cycling — the hero and footer carry the final message.
-            if isComplete { return }
-            if isFailed { return }
-
-            withAnimation(.easeInOut(duration: 0.45)) {
-                phraseIndex += 1
-                // After cycling through the full deck, reshuffle so we
-                // don't show the same order twice in long sessions.
-                if phraseIndex >= shuffledPhrases.count {
-                    var reshuffled = Self.constructionPhrases.shuffled()
-                    // Avoid showing the same phrase twice in a row by
-                    // ensuring the new deck starts with a different line
-                    // than the one currently on screen.
-                    if let last = shuffledPhrases.last, reshuffled.first == last {
-                        reshuffled = reshuffled.shuffled()
-                    }
-                    shuffledPhrases = reshuffled
-                    phraseIndex = 0
-                }
-            }
-        }
     }
 
     // MARK: - Progress Checklist
@@ -257,21 +166,26 @@ struct ProjectGeneratingStep: View {
 
     private struct ChecklistItem: Identifiable {
         let id: Int
-        let title: String
-        let subtitle: String
+        let title: LocalizedStringKey
+        let subtitle: LocalizedStringKey
         let stageRank: Int
     }
 
     private var checklistItems: [ChecklistItem] {
-        let basic = [
-            ChecklistItem(id: 0, title: "Creating project", subtitle: "Saving project details", stageRank: 1),
-            ChecklistItem(id: 1, title: "Uploading photos", subtitle: "Securing your before-photos", stageRank: 2),
+        var steps = [
+            ChecklistItem(id: 0, title: "Creating project", subtitle: "Saving project details", stageRank: 1)
         ]
-        guard viewModel.shouldGenerateAI else { return basic }
-        return basic + [
-            ChecklistItem(id: 2, title: "Generating preview", subtitle: "AI render of the finished space", stageRank: 4),
-            ChecklistItem(id: 3, title: "Calculating materials", subtitle: "Suggested finishes and quantities", stageRank: 5),
-        ]
+        if !viewModel.selectedImageData.isEmpty {
+            steps.append(ChecklistItem(id: 1, title: "Uploading photos", subtitle: "Securing your before-photos", stageRank: 2))
+        }
+        if viewModel.includePreview {
+            steps.append(ChecklistItem(id: 2, title: "Generating preview", subtitle: "AI render of the finished space", stageRank: 4))
+        }
+        if viewModel.shouldGenerateAI {
+            steps.append(ChecklistItem(id: 3, title: "Preparing estimate", subtitle: "Materials and labor",
+                                       stageRank: viewModel.includePreview ? 5 : 4))
+        }
+        return steps
     }
 
     private func progressRow(_ item: ChecklistItem) -> some View {
@@ -290,7 +204,7 @@ struct ProjectGeneratingStep: View {
                 Text(item.subtitle)
                     .font(TypographyTokens.caption)
                     .foregroundStyle(ColorTokens.secondaryText)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
@@ -322,12 +236,7 @@ struct ProjectGeneratingStep: View {
     }
 
     private func state(for stageRank: Int) -> RowState {
-        let current = viewModel.pipelineStage.rank
-        if isFailed {
-            // Treat steps that completed before the failure as done; the
-            // current/next as pending so the failure isn't ambiguous.
-            return current >= stageRank ? .complete : .pending
-        }
+        let current = viewModel.pipelineStage == .startingGeneration ? 4 : viewModel.pipelineStage.rank
         if current > stageRank { return .complete }
         if current == stageRank { return .active }
         return .pending
@@ -358,20 +267,14 @@ struct ProjectGeneratingStep: View {
             )
 
             VStack(spacing: SpacingTokens.xs) {
-                Button {
-                    Task { await viewModel.retryGeneration() }
-                } label: {
-                    Text("Retry preview")
-                        .font(TypographyTokens.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, SpacingTokens.md)
-                        .background(
-                            ColorTokens.primaryOrange,
-                            in: RoundedRectangle(cornerRadius: RadiusTokens.button)
-                        )
+                if viewModel.canRetryPipeline {
+                    PrimaryCTAButton(
+                        title: viewModel.pendingGeneration == nil
+                            ? String(localized: "Retry") : String(localized: "Check progress")
+                    ) {
+                        Task { await viewModel.retryGeneration() }
+                    }
                 }
-                .buttonStyle(.plain)
 
                 Button {
                     if let project = viewModel.createdProject {
@@ -390,77 +293,6 @@ struct ProjectGeneratingStep: View {
             }
         }
     }
-
-    // MARK: - Helper Footnote
-
-    private var helperFootnote: some View {
-        Text("You can leave this screen at any time — your project keeps generating in the background.")
-            .font(TypographyTokens.caption)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, SpacingTokens.md)
-    }
-
-    // MARK: - Construction Phrase Library
-
-    /// A long, intentionally-varied list of contractor-flavored status
-    /// lines. The set is deliberately broad so a single 60–90s wait
-    /// rarely repeats. The phrases describe credible mid-flight work
-    /// the AI could be doing — measuring, sourcing, pricing — rather
-    /// than generic "loading…" copy.
-    private static let constructionPhrases: [String] = [
-        "Measuring the space…",
-        "Sketching the room layout…",
-        "Sourcing stonework options…",
-        "Pulling lumber dimensions…",
-        "Calculating tile coverage…",
-        "Selecting paint finishes…",
-        "Cross-referencing supplier pricing…",
-        "Drafting labor estimates…",
-        "Pricing fixtures…",
-        "Tallying drywall sheets…",
-        "Reviewing flooring choices…",
-        "Mapping electrical runs…",
-        "Estimating plumbing rough-in…",
-        "Planning cabinet placement…",
-        "Configuring lighting layout…",
-        "Sizing HVAC requirements…",
-        "Spec'ing window details…",
-        "Choosing hardware finishes…",
-        "Comparing countertop materials…",
-        "Calibrating budget targets…",
-        "Aligning with quality tier…",
-        "Cataloging trim profiles…",
-        "Inventorying fasteners…",
-        "Selecting grout colors…",
-        "Reviewing roofing options…",
-        "Sketching siding patterns…",
-        "Marking out plumbing fixtures…",
-        "Estimating insulation depth…",
-        "Looking up code requirements…",
-        "Tagging structural touchpoints…",
-        "Scoping demolition needs…",
-        "Calculating waste factor…",
-        "Detailing baseboard runs…",
-        "Spec'ing cabinet hardware…",
-        "Reviewing tile patterns…",
-        "Drafting accent treatments…",
-        "Cross-checking measurements…",
-        "Counting outlet boxes…",
-        "Mapping ductwork paths…",
-        "Sizing the breaker panel…",
-        "Locating valve shutoffs…",
-        "Checking joist spans…",
-        "Confirming bearing walls…",
-        "Pricing trim packages…",
-        "Comparing brand options…",
-        "Reviewing concrete work…",
-        "Sourcing fixture options…",
-        "Tabulating square footage…",
-        "Pricing premium upgrades…",
-        "Sequencing trade work…",
-    ]
 }
 
 // MARK: - Preview

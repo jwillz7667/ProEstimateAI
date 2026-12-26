@@ -84,13 +84,6 @@ final class SettingsViewModel {
 
     var selectedLanguage: AppLanguage = .english
 
-    // MARK: - AI Preview Settings
-
-    /// Company-wide default for whether new projects generate an AI design
-    /// preview image. Seeds the creation wizard's per-project toggle; service
-    /// trades always seed off regardless of this value.
-    var defaultAiPreviewEnabled: Bool = true
-
     // MARK: - Computed
 
     /// Preview of the next estimate number.
@@ -182,7 +175,7 @@ final class SettingsViewModel {
     private var companySaveTask: Task<Void, Never>?
 
     private enum SaveSection: Hashable {
-        case branding, tax, labor, numbering, language, appearance, aiPreview, logo
+        case branding, tax, labor, numbering, language, appearance, logo
     }
 
     /// A response can acknowledge its own revision without replacing a newer
@@ -327,25 +320,6 @@ final class SettingsViewModel {
             revision: revision,
             showsError: true,
             operation: { try await self.service.saveAppearanceMode(mode) }
-        )
-    }
-
-    /// Save the company-wide AI-preview default immediately on toggle. Only
-    /// the latest failed choice may roll back, to the last confirmed value.
-    func saveDefaultAiPreviewImmediately() async {
-        guard !isHydrating else { return }
-        let desired = defaultAiPreviewEnabled
-        let revision = beginSave(.aiPreview)
-        await enqueueCompanySave(
-            section: .aiPreview,
-            revision: revision,
-            showsError: true,
-            operation: { try await self.service.saveDefaultAiPreview(desired) },
-            onFailure: {
-                if self.defaultAiPreviewEnabled == desired {
-                    self.defaultAiPreviewEnabled = self.company?.defaultAiPreviewEnabled ?? !desired
-                }
-            }
         )
     }
 
@@ -569,8 +543,7 @@ final class SettingsViewModel {
         revision: Int,
         showsError: Bool = false,
         operation: @escaping @MainActor () async throws -> Company,
-        onSuccess: @escaping @MainActor (Company) -> Void = { _ in },
-        onFailure: @escaping @MainActor () -> Void = {}
+        onSuccess: @escaping @MainActor (Company) -> Void = { _ in }
     ) async {
         let precedingTask = companySaveTask
         let sessionID = saveSessions[section]
@@ -611,7 +584,6 @@ final class SettingsViewModel {
                       saveRevisions[section] == revision else { return }
                 pendingSaveSections.remove(section)
                 saveFailures[section] = error.localizedDescription
-                onFailure()
                 if showsError { errorMessage = error.localizedDescription }
             }
         }
@@ -673,7 +645,6 @@ final class SettingsViewModel {
         invoicePrefix = company.invoicePrefix ?? "INV"
         nextEstimateNumber = company.nextEstimateNumber
         nextInvoiceNumber = company.nextInvoiceNumber
-        defaultAiPreviewEnabled = company.defaultAiPreviewEnabled
 
         if let hex = company.primaryColor {
             primaryColor = Color(hex: UInt(hex.dropFirst(), radix: 16) ?? 0xF97316)

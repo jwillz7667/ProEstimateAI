@@ -9,7 +9,18 @@ struct EstimateCreationFlowView: View {
     @Environment(FeatureGateCoordinator.self) private var featureGate
     @Environment(PaywallPresenter.self) private var paywall
     @Environment(\.scenePhase) private var scenePhase
-    @State private var model = EstimateCreationViewModel(service: EstimateCreationService(), draftStore: EstimateDraftStore.shared)
+    @State private var model: EstimateCreationViewModel
+    @State private var backup: EstimateBackupConsent
+
+    init(onOpenProject: @escaping (String) -> Void) {
+        self.onOpenProject = onOpenProject
+        let consent = EstimateBackupConsent()
+        _backup = State(initialValue: consent)
+        _model = State(initialValue: EstimateCreationViewModel(
+            service: EstimateCreationService(router: .init(consent: consent)), draftStore: EstimateDraftStore.shared
+        ))
+    }
+
     @State private var clientPicker: ClientPickerRoute?
     @State private var editor: EstimateEditorRoute?
     @State private var showTemplates = false
@@ -100,6 +111,7 @@ struct EstimateCreationFlowView: View {
                     }
                 }
             }
+            .estimateBackupPrompt(backup)
             .navigationTitle("New estimate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -145,7 +157,7 @@ struct EstimateCreationFlowView: View {
     private var startingPointDescription: String {
         switch model.draft.method {
         case .manual: "Add your own materials and labor. Manual drafting is free."
-        case .ai: "AI writes a draft from your scope. Requires an active trial or subscription and uses an AI estimate allowance. No image is generated."
+        case .ai: String(localized: "Apple Intelligence drafts on this device when available. DeepSeek can process the scope as a backup. Uses one AI estimate allowance. No image is generated.")
         case .template: "Reuse saved scope and pricing in a new draft. No AI allowance is used. Review rates and quantities for this job."
         }
     }

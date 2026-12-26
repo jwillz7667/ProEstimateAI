@@ -8,6 +8,7 @@ struct ProjectEstimatesSection: View {
     var exportingEstimateId: String?
     var convertingEstimateId: String?
     var isGeneratingAI = false
+    var isGenerationBusy = false
     var isCreatingEstimate = false
     var onGenerateAI: (() -> Void)?
     var onCreateEstimate: (() -> Void)?
@@ -47,7 +48,7 @@ struct ProjectEstimatesSection: View {
                     HStack(spacing: SpacingTokens.xs) {
                         if isGeneratingAI { ProgressView() }
                         else { Image(systemName: "sparkles") }
-                        Text(isGeneratingAI ? "Generating AI estimate…" : "Generate with AI · Pro")
+                        Text(isGeneratingAI ? String(localized: "Generating AI estimate…") : String(localized: "Generate AI estimate · Pro"))
                             .font(TypographyTokens.subheadline.weight(.semibold))
                     }
                     .foregroundStyle(ColorTokens.primaryText)
@@ -55,8 +56,13 @@ struct ProjectEstimatesSection: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .disabled(isGeneratingAI || isCreatingEstimate)
+                .disabled(isGenerationBusy || isGeneratingAI || isCreatingEstimate)
                 .accessibilityHint("Requires an active trial or subscription and uses an AI estimate allowance")
+
+                Text("Apple Intelligence drafts on this device first. We’ll ask before using DeepSeek as a backup. Requires Pro or an active trial.")
+                    .font(TypographyTokens.caption)
+                    .foregroundStyle(ColorTokens.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 ForEach(estimates) { estimate in
                     estimateCard(estimate)

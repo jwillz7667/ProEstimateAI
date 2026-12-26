@@ -9,10 +9,9 @@ extension View {
     func appNavigationDestinations() -> some View {
         navigationDestination(for: AppDestination.self) { destination in
             switch destination {
-            case let .projectDetail(id, autoGenerate, highlightGenerationId, highlightEstimateId, highlightProposalId):
+            case let .projectDetail(id, highlightGenerationId, highlightEstimateId, highlightProposalId):
                 ProjectDetailView(
                     projectId: id,
-                    autoGenerateOnOpen: autoGenerate,
                     highlightGenerationId: highlightGenerationId,
                     highlightEstimateId: highlightEstimateId,
                     highlightProposalId: highlightProposalId

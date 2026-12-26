@@ -50,23 +50,23 @@ describe('spend and provider settings', () => {
     return (await import('./env')).env;
   }
 
-  it('defaults to Nano Banana only, no free account trial, and deepseek-flash', async () => {
-    const env = await load({ IMAGE_PROVIDER_ORDER: undefined, ACCOUNT_TRIAL_ENABLED: undefined, DEEPSEEK_MODEL: undefined, GOOGLE_IMAGE_THINKING_LEVEL: undefined });
-    expect(env.IMAGE_PROVIDER_ORDER).toEqual(['google', 'piapi']);
+  it('keeps previews and the free account trial disabled without configuration', async () => {
+    const env = await load({ FAL_KEY: undefined, ACCOUNT_TRIAL_ENABLED: undefined, DEEPSEEK_MODEL: undefined });
+    expect(env.FAL_KEY).toBeUndefined();
     expect(env.ACCOUNT_TRIAL_ENABLED).toBe(false);
     expect(env.DEEPSEEK_MODEL).toBe('deepseek-flash');
-    expect(env.GOOGLE_IMAGE_THINKING_LEVEL).toBe('minimal');
   });
 
-  it('parses a custom provider order', async () => {
-    expect((await load({ IMAGE_PROVIDER_ORDER: ' Google , piapi,FAL ' })).IMAGE_PROVIDER_ORDER).toEqual(['google', 'piapi', 'fal']);
-  });
-
-  it('refuses to boot with an unknown image provider', async () => {
-    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await expect(load({ IMAGE_PROVIDER_ORDER: 'google,midjourney' })).rejects.toThrow('exit');
-    exit.mockRestore();
-    error.mockRestore();
+  it('ignores obsolete renderer keys, model settings and provider selection', async () => {
+    const legacy = {
+      IMAGE_PROVIDER_ORDER: 'google,piapi',
+      GOOGLE_AI_API_KEY: 'old-google-key',
+      PIAPI_API_KEY: 'old-piapi-key',
+      GOOGLE_IMAGE_THINKING_LEVEL: 'minimal',
+    };
+    const env = await load({ ...legacy, FAL_KEY: '  ' });
+    for (const key of Object.keys(legacy)) expect(env).not.toHaveProperty(key);
+    expect(env.FAL_KEY).toBeUndefined();
+    expect((await load({ ...legacy, FAL_KEY: ' fal-test ' })).FAL_KEY).toBe('fal-test');
   });
 });

@@ -220,8 +220,8 @@ final class GenerationLifecycleCoordinator {
             }
         }
 
-        // 6 minutes covers the 60–130s typical PiAPI run plus the
-        // GoogleGenAI fallback path with comfortable headroom. Beyond
+        // 6 minutes covers the FLUX queue deadline and bounded text
+        // backup attempts with comfortable headroom. Beyond
         // that we hand off to the backend cleanup sweep that marks the
         // record FAILED so polling on a future cold launch terminates.
         let maxAttempts = 120
@@ -252,7 +252,8 @@ final class GenerationLifecycleCoordinator {
                 handleCompletion(
                     generationId: generationId,
                     projectId: projectId,
-                    projectTitle: projectTitle
+                    projectTitle: projectTitle,
+                    hasPreview: snapshot.previewURL != nil
                 )
                 return
             case .failed:
@@ -271,7 +272,7 @@ final class GenerationLifecycleCoordinator {
         // navigation back into the project will hydrate fresh state.
     }
 
-    private func handleCompletion(generationId: String, projectId: String, projectTitle: String?) {
+    private func handleCompletion(generationId: String, projectId: String, projectTitle: String?, hasPreview: Bool) {
         if currentScenePhase != .active {
             // Schedule with a 1s delay so the imminent foreground
             // transition (which might be milliseconds away if the user
@@ -283,6 +284,7 @@ final class GenerationLifecycleCoordinator {
                     generationId: generationId,
                     projectId: projectId,
                     projectTitle: projectTitle,
+                    hasPreview: hasPreview,
                     delay: 1
                 )
             }

@@ -235,7 +235,7 @@ final class EstimateCreationViewModel {
                 estimate = try await service.createEstimateFromTemplate(projectId: project.id, title: input.trimmedTitle,
                     templateId: templateId, requestId: templateRequestId)
             } else {
-                estimate = try await service.createEstimate(projectId: project.id, title: input.trimmedTitle, method: input.method)
+                estimate = try await service.createEstimate(project: project, title: input.trimmedTitle, method: input.method)
             }
             guard revision == workspaceRevision, estimate.projectId == project.id, estimate.companyId == companyId else {
                 recovery = .checkEstimates

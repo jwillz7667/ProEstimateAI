@@ -4,17 +4,15 @@ import sharp from "sharp";
 const mocks = vi.hoisted(() => ({
   env: {
     FAL_KEY: "fal-test" as string | undefined,
-    GOOGLE_AI_API_KEY: undefined,
-    PIAPI_API_KEY: undefined,
     API_BASE_URL: "https://api.example.test",
-    IMAGE_PROVIDER_ORDER: ["fal"] as string[],
   },
   db: {
+    $queryRaw: vi.fn(),
     project: { findFirst: vi.fn() },
     company: { findUnique: vi.fn() },
     asset: { findFirst: vi.fn() },
     aIGeneration: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    activityLogEntry: { create: vi.fn() },
+    activityLogEntry: { create: vi.fn(), findFirst: vi.fn() },
     $transaction: vi.fn(),
   },
   gateAIAction: vi.fn(),
@@ -40,6 +38,7 @@ vi.mock("../estimates/estimates.service", () => ({}));
 vi.mock("../estimate-line-items/estimate-line-items.service", () => ({}));
 
 import { create } from "./generations.service";
+import { createGenerationSchema } from "./generations.validators";
 
 const generation = { id: "generation", projectId: "project", status: "QUEUED" };
 const taskBase = "https://queue.fal.run/fal-ai/flux-2/requests/service-task";
@@ -80,7 +79,7 @@ describe("generation service provider configuration", () => {
       .mockResolvedValueOnce(new Response(source));
     vi.stubGlobal("fetch", fetchMock);
 
-    expect(await create("project", "company", "user", { prompt: "Paint only the siding", generate_preview: true })).toEqual(generation);
+    expect(await create("project", "company", "user", { prompt: "Paint only the siding", generate_preview: true, preview_request_id: "6446f109-e12a-4d56-ab06-605742822212" })).toEqual(generation);
     await vi.waitFor(() => expect(mocks.db.aIGeneration.updateMany).toHaveBeenCalledWith({
       where: { id: "generation", status: 'PROCESSING' },
       data: expect.objectContaining({ status: "COMPLETED", imageMimeType: "image/png", imageData: expect.any(String), previewUrl: "https://api.example.test/v1/generations/generation/preview" }),
@@ -109,8 +108,31 @@ describe("generation service provider configuration", () => {
 
   it("marks a preview failed without contacting providers when no key exists", async () => {
     mocks.env.FAL_KEY = undefined;
-    await create("project", "company", "user", { prompt: "Repaint siding", generate_preview: true });
+    await create("project", "company", "user", { prompt: "Repaint siding", generate_preview: true, preview_request_id: "6446f109-e12a-4d56-ab06-605742822212" });
     await vi.waitFor(() => expect(mocks.failGeneration).toHaveBeenCalledWith('generation', 'Image generation service is not configured. Contact support.'));
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit FLUX consent", () => {
+  it.each([{}, { generate_preview: false }, { generate_preview: true }])(
+    "never treats a legacy default as a preview request %j", async flags => {
+      await create("project", "company", "user", { prompt: "Repair the sink", ...flags });
+      await vi.waitFor(() => expect(mocks.failGeneration).toHaveBeenCalledOnce());
+      expect(mocks.materials).toHaveBeenCalledOnce();
+      expect(mocks.labor).toHaveBeenCalledOnce();
+      expect(mocks.db.asset.findFirst).not.toHaveBeenCalled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { generate_preview: "true" }, { generate_preview: true, preview_request_id: "bad" },
+    { generate_preview: false, preview_request_id: "6446f109-e12a-4d56-ab06-605742822212" },
+    { image_only: true }, { image_only: true, generate_preview: true },
+    { device_draft: {} }, { materials: Array.from({ length: 101 }, () => ({ name: "wood" })) },
+  ])("rejects conflicting, unsound or oversized input", fields => {
+    expect(createGenerationSchema.safeParse({ prompt: "Update", ...fields }).success).toBe(false);
   });
 });

@@ -274,7 +274,9 @@ extension APIEndpoint {
         case let .deleteAsset(id): return "/assets/\(id)"
         // AI Generations
         case let .listGenerations(projectId): return "/projects/\(projectId)/generations"
-        case let .createGeneration(projectId, _): return "/projects/\(projectId)/generations"
+        // Distinct write paths fail closed on pre-device servers instead of
+        // ignoring a local draft and buying another generation.
+        case let .createGeneration(projectId, _): return "/projects/\(projectId)/generations/request"
         case let .getGeneration(id): return "/generations/\(id)"
         // Material Suggestions
         case let .listMaterialSuggestions(generationId): return "/generations/\(generationId)/materials"
@@ -283,7 +285,7 @@ extension APIEndpoint {
         case .listEstimates: return "/estimates"
         case let .getEstimate(id): return "/estimates/\(id)"
         case .createEstimate: return "/estimates"
-        case .generateAIEstimate: return "/estimates/generate"
+        case .generateAIEstimate: return "/estimates/generate/draft"
         case let .updateEstimate(id, _): return "/estimates/\(id)"
         case let .reviseEstimate(id, _): return "/estimates/\(id)/revise"
         case let .deleteEstimate(id): return "/estimates/\(id)"

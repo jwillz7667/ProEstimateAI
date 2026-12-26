@@ -16,26 +16,6 @@ import { prepareCheckoutErasure, assertCheckoutErasureSafe } from "../invoice-ch
 import { lockCompanyPaymentErasure } from "../invoice-checkout/payment-erasure-lock";
 import type { InvoicePaymentGateway } from "../invoice-checkout/stripe-gateway";
 
-// Home-service trades bid labor + parts without redesigning anything, so an
-// AI "after" render adds nothing. When the client doesn't specify, these
-// default to no image regardless of the company default. Remodel/visual
-// types fall back to the company-wide default instead.
-const SERVICE_TRADE_TYPES: ReadonlySet<ProjectType> = new Set<ProjectType>([
-  "PLUMBING",
-  "ELECTRICAL",
-  "HVAC",
-  "APPLIANCE_REPAIR",
-  "HANDYMAN",
-  "PEST_CONTROL",
-  "HOUSE_CLEANING",
-  "JUNK_REMOVAL",
-  "PRESSURE_WASHING",
-  "GUTTER_SERVICES",
-  "FENCING",
-  "GARAGE_DOOR",
-  "WINDOW_CLEANING",
-]);
-
 async function verifyClientOwnership(
   clientId: string | null | undefined,
   companyId: string,
@@ -203,26 +183,9 @@ export async function create(
   // Manual projects remain available without a subscription. AI is gated
   // separately when a preview or generated estimate is actually requested.
   await verifyClientOwnership(data.client_id, companyId);
-  const resolvedType: ProjectType = data.project_type
-    ? (data.project_type.toUpperCase() as ProjectType)
-    : "CUSTOM";
-
-  // Resolve the image switch: explicit client value wins; otherwise service
-  // trades default off, and everything else follows the company-wide default
-  // (which itself defaults true). Only hit the company row when we actually
-  // need the fallback.
-  let aiPreviewEnabled: boolean;
-  if (data.ai_preview_enabled !== undefined) {
-    aiPreviewEnabled = data.ai_preview_enabled;
-  } else if (SERVICE_TRADE_TYPES.has(resolvedType)) {
-    aiPreviewEnabled = false;
-  } else {
-    const company = await prisma.company.findUnique({
-      where: { id: companyId },
-      select: { defaultAiPreviewEnabled: true },
-    });
-    aiPreviewEnabled = company?.defaultAiPreviewEnabled ?? true;
-  }
+  // Stored preferences never authorize a render. Only the generation
+  // endpoint can accept a fresh, explicit image request.
+  const aiPreviewEnabled = data.ai_preview_enabled ?? false;
 
   const project = await prisma.project.create({
     data: {

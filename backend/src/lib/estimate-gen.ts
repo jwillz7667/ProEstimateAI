@@ -1,11 +1,14 @@
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { AppError } from './errors';
+import { deviceSuggestions, type DeviceDraft } from './device-draft';
 import { chatOptions, firstChoice, isRetryableStatus } from './deepseek';
 import { parseModelJson } from './llm-json';
 import {
   clampLaborRate,
   clampMaterialCost,
+  inferBoundsCategory,
+  normalizeTier,
 } from './prompts/tier-bounds';
 import {
   computeLaborFloor,
@@ -69,6 +72,8 @@ export interface EstimateGenMaterial {
 
 export interface EstimateGenLaborRate {
   category: string;
+  rateType?: string;
+  minimumHours?: number;
   ratePerHour: number;
 }
 
@@ -149,11 +154,10 @@ export async function generateEstimate(context: EstimateGenContext): Promise<Gen
   const contingencyPct = context.pricingProfile?.contingencyPercent ?? 10;
   const taxRate = context.defaultTaxRate ?? 0.0825;
 
-  const systemPrompt = `You are a senior estimator at "${context.companyName}". You are preparing a client-ready estimate for a prospective customer. The document will be presented as if written by a seasoned human professional — tone should be confident, warm, direct, and specific. Absolutely no emojis, no exclamation marks, no sales fluff, no industry jargon the homeowner wouldn't immediately understand.
+  const systemPrompt = `You are a senior construction estimator. You are preparing a client-ready estimate for a prospective customer. The document will be presented as if written by a seasoned human professional — tone should be confident, warm, direct, and specific. Absolutely no emojis, no exclamation marks, no sales fluff, no industry jargon the homeowner wouldn't immediately understand.
 
-COMPANY IDENTITY:
-- Name: ${context.companyName}
-${context.companyPhone ? `- Phone: ${context.companyPhone}\n` : ''}${context.companyEmail ? `- Email: ${context.companyEmail}\n` : ''}${context.companyAddress ? `- Address: ${context.companyAddress}\n` : ''}${context.companyWebsite ? `- Website: ${context.companyWebsite}\n` : ''}- Default markup: ${markupPct}%
+PRICING DEFAULTS:
+- Default markup: ${markupPct}%
 - Default tax rate: ${(taxRate * 100).toFixed(2)}%
 - Contingency: ${contingencyPct}%
 
@@ -207,7 +211,6 @@ Respond with ONLY the JSON object. No markdown fences, no preamble, no trailing 
     {
       projectType,
       qualityTier,
-      companyName: context.companyName,
       materialCount: context.selectedMaterials.length,
       provider: 'deepseek',
     },
@@ -477,6 +480,21 @@ function normalizeGenerated(raw: unknown, context: EstimateGenContext): Generate
     );
   }
 
+  applyLaborFloor(lineItems, context, tier);
+
+  return {
+    title: String(obj.title ?? context.projectTitle),
+    overview: String(obj.overview ?? ''),
+    lineItems,
+    assumptions: String(obj.assumptions ?? ''),
+    exclusions: String(obj.exclusions ?? ''),
+    terms: String(obj.terms ?? ''),
+    contingencyPercent: Number(obj.contingencyPercent) || (context.pricingProfile?.contingencyPercent ?? 10),
+    validDays: Number(obj.validDays) || 30,
+  };
+}
+
+function applyLaborFloor(lineItems: EstimateGenLineItem[], context: EstimateGenContext, tier: QualityTier) {
   // Labor-to-materials floor: same safety net as the auto-estimate path. If
   // assembled labor is disproportionately small for this trade and tier, add a
   // single top-up line so the bid isn't material-only with token labor.
@@ -516,135 +534,64 @@ function normalizeGenerated(raw: unknown, context: EstimateGenContext): Generate
       'Labor below floor — added top-up line (estimate-gen)',
     );
   }
-
-  return {
-    title: String(obj.title ?? context.projectTitle),
-    overview: String(obj.overview ?? ''),
-    lineItems,
-    assumptions: String(obj.assumptions ?? ''),
-    exclusions: String(obj.exclusions ?? ''),
-    terms: String(obj.terms ?? ''),
-    contingencyPercent: Number(obj.contingencyPercent) || (context.pricingProfile?.contingencyPercent ?? 10),
-    validDays: Number(obj.validDays) || 30,
-  };
 }
 
-/**
- * Estimate-gen line items only carry a coarse `materials | labor | other`
- * category, but the tier-bounds table is keyed by trade-specific categories
- * like `cabinets`, `countertops`, `paint`. This best-effort lookup keys off
- * the line item name + unit so labor and material clamping can still apply.
- * Returns null when the line is too generic to classify confidently.
- */
-function inferBoundsCategory(name: string, unit: string): string | null {
-  const n = name.toLowerCase();
-  const u = unit.toLowerCase();
+function priceKey(value: string) {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+}
 
-  if (/(cabinet|cab\s|drawer base|wall cab|vanity)/i.test(n)) {
-    if (/vanity/.test(n)) return 'vanity';
-    return 'cabinets';
-  }
-  if (/(countertop|quartz|granite|butcher|laminate top|solid surface)/.test(n)) {
-    return 'countertops';
-  }
-  if (/(backsplash|subway|porcelain|ceramic tile|mosaic|wall tile|floor tile)/.test(n)) {
-    return 'tile';
-  }
-  if (/(lvp|luxury vinyl|engineered hardwood|hardwood floor|laminate floor|carpet)/.test(n)) {
-    return 'flooring';
-  }
-  if (/(refrigerator|range hood|dishwasher|microwave|oven|cooktop|appliance)/.test(n)) {
-    return 'appliances';
-  }
-  if (/(faucet|sink|toilet|shower head|valve|disposer|water heater)/.test(n)) {
-    return 'plumbing';
-  }
-  if (/(sconce|pendant|chandelier|fixture|recessed|under.cabinet light)/.test(n)) {
-    return 'lighting';
-  }
-  if (/(outlet|switch|breaker|panel|gfci|wire run)/.test(n)) {
-    return 'electrical';
-  }
-  if (/(pull|knob|hinge|cabinet hardware|drawer slide)/.test(n)) {
-    return 'hardware';
-  }
-  if (/(paint|primer|stain|sealer)/.test(n) || u === 'gallon' || u === 'gal') {
-    return 'paint';
-  }
-  if (/(drywall|sheetrock|gypsum|mud|joint compound)/.test(n)) {
-    return 'drywall';
-  }
-  if (/(baseboard|crown|casing|shoe mold|trim)/.test(n)) {
-    return 'trim';
-  }
-  if (/(shower glass|frameless|enclosure)/.test(n)) {
-    return 'glass';
-  }
-  if (/shingle/.test(n)) return 'shingles';
-  if (/underlayment/.test(n)) return 'underlayment';
-  if (/(flashing|drip edge)/.test(n)) return 'flashing';
-  if (/(ridge vent|soffit vent|attic fan|ventilation)/.test(n)) return 'ventilation';
-  if (/(siding|hardie|cedar shake|vinyl plank siding)/.test(n)) return 'siding';
-  if (/(fertilizer|pre.emergent|herbicide|granular)/.test(n)) return 'fertilizer';
-  if (/(seed|overseed)/.test(n)) return 'seed';
-  if (/(fuel|gasoline|diesel)/.test(n)) return 'fuel';
-  if (/(dumpster|disposal|debris|haul.away|permit)/.test(n)) return 'disposal';
-  if (/(screw|nail|fastener|anchor|caulk|tape|adhesive)/.test(n)) return 'fasteners';
+/** A device suggests scope, never a bill. Keep the contractor's selections,
+ * hourly rules, tax settings and margins authoritative. */
+export function estimateFromDeviceDraft(context: EstimateGenContext, draft: DeviceDraft): GeneratedEstimate {
+  const tier = normalizeTier(context.qualityTier);
+  const { materials, labor } = deviceSuggestions(draft, tier);
+  const selected = new Set(context.selectedMaterials.map(item => priceKey(item.name)));
+  const markup = context.pricingProfile?.defaultMarkupPercent ?? context.defaultMarkupPercent ?? 20;
+  const lineItems: EstimateGenLineItem[] = [
+    ...context.selectedMaterials,
+    ...materials.filter(item => !selected.has(priceKey(item.name))),
+  ].map(item => ({
+    category: 'materials', name: item.name, description: '', quantity: item.quantity,
+    unit: item.unit, unitCost: item.estimatedCost, markupPercent: markup,
+    taxRate: context.defaultTaxRate ?? 0,
+  }));
 
-  // ─── Pool & outdoor-living ──────────────────────────────────────────
-  // Order matters: more specific patterns first so a "swim-up bar"
-  // doesn't get pulled into the generic "bar" branch, and a "pool
-  // decking" line doesn't fall into wood "decking".
-  if (/(swim.?up.?bar|pool.?bar|wet.?bar)/.test(n)) return 'swim_up_bar';
-  if (/(outdoor.?kitchen|grill.?island|outdoor.?grill|bbq.?island)/.test(n)) {
-    return 'outdoor_kitchen';
+  // Never substitute a flat or per-unit rule for an hourly rate. Match the
+  // most specific task category first, then the project trade or general labor.
+  const rates = (context.pricingProfile?.laborRates ?? [])
+    .filter(rule => (rule.rateType ?? 'hourly') === 'hourly' && rule.ratePerHour > 0)
+    .map(rule => ({ ...rule, key: priceKey(rule.category) }))
+    .filter(rule => rule.key)
+    .sort((a, b) => b.key.length - a.key.length);
+  const fallbackRate = rates.find(rule => rule.key === priceKey(context.projectType))
+    ?? rates.find(rule => rule.key === 'general labor' || rule.key === 'general');
+  const laborMarkup = resolveLaborMarkupPercent(context.laborMarkupPercent);
+  for (const task of labor) {
+    const taskName = ` ${priceKey(task.taskName)} `;
+    const rule = rates.find(rate => taskName.includes(` ${rate.key} `)) ?? fallbackRate;
+    lineItems.push({
+      category: 'labor', name: task.taskName, description: '', unit: 'hour',
+      quantity: Math.max(task.hoursEstimate, rule?.minimumHours ?? 0),
+      unitCost: rule?.ratePerHour ?? task.ratePerHour,
+      markupPercent: laborMarkup, taxRate: 0,
+    });
   }
-  if (/(pool.?(equip|pump|filter|heater|cleaner|automation|salt|chlorinator))/.test(n)) {
-    return 'pool_equipment';
-  }
-  if (/(pool.?(deck|coping|surround))|tanning.?ledge|pool.?apron/.test(n)) {
-    return 'pool_decking';
-  }
-  if (/(pool.?(shell|liner|gunite|fiberglass|finish|plaster|tile|interior))|in.?ground.?pool|swimming.?pool/.test(n)) {
-    return 'pool_shell';
-  }
-  if (/(deck.?board|deck.?planks?|deck.?frame|composite.?deck|wood.?deck|trex|timbertech|azek|ip[eé])/.test(n)) {
-    return 'decking';
-  }
-  if (/(railing|baluster|rail.?post|cable.?rail|guard.?rail)/.test(n)) return 'railing';
-  if (/(paver|paving.?stone|cobble|belgard|techo|unilock|travertine.?paver|bluestone)/.test(n)) {
-    return 'pavers';
-  }
-  if (/(concrete.?(slab|flat|pour|pad|footing)|gunite|shotcrete|stamped.?concrete)/.test(n)) {
-    return 'concrete';
-  }
-  if (/(excavat|dig|grading|trench|backfill|dirt.?haul)/.test(n)) return 'excavation';
-  if (/(gravel|crushed.?stone|aggregate|57.?stone|pea.?stone|river.?rock|base.?rock)/.test(n)) {
-    return 'aggregate';
-  }
-  if (/(fence.?(panel|section|post|run)|fencing|privacy.?fence|chain.?link)/.test(n)) {
-    return 'fencing';
-  }
-  if (/(\bsod\b|turf.?roll|grass.?roll|zoysia|bermuda.?sod|kentucky.?bluegrass)/.test(n)) {
-    return 'sod';
-  }
-  if (/(\bmulch\b|wood.?chip|bark.?nugget|cypress.?mulch)/.test(n)) return 'mulch';
-  if (/(plant|tree|shrub|perennial|annual|sapling|hedge|bush|specimen)/.test(n)) {
-    return 'plants';
-  }
-
-  return null;
+  applyLaborFloor(lineItems, context, tier);
+  return {
+    title: context.projectTitle,
+    overview: draft.overview,
+    lineItems,
+    assumptions: draft.assumptions,
+    exclusions: draft.exclusions,
+    terms: '',
+    contingencyPercent: context.pricingProfile?.contingencyPercent ?? 10,
+    validDays: 30,
+  };
 }
 
 function isHourUnit(unit: string): boolean {
   const u = unit.toLowerCase().replace(/[\s_]+/g, '');
   return u === 'hr' || u === 'hour' || u === 'hours' || u === 'manhour' || u === 'manhr';
-}
-
-function normalizeTier(tier: string): QualityTier {
-  const upper = (tier ?? '').toUpperCase();
-  if (upper === 'LUXURY' || upper === 'PREMIUM') return upper;
-  return 'STANDARD';
 }
 
 /**
