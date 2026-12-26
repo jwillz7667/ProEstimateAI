@@ -20,7 +20,7 @@ import {
 } from "./invoices.validators";
 import { computeInvoiceTotals } from "../invoice-finance/invoice-balance";
 import { InvoiceStatus, Prisma } from "@prisma/client";
-import { recordLegacyBalanceChange } from "../invoice-finance/invoice-finance.service";
+import { assertScheduleMatchesTotal, recordLegacyBalanceChange } from "../invoice-finance/invoice-finance.service";
 import { lockProposalRecipient } from "../proposals/proposal-recipient";
 import { assertChangeOrderFirstInvoice, includeChangeOrdersInFirstInvoice } from '../change-orders/change-order-invoice';
 import { assertNoActiveCheckout } from "../invoice-checkout/invoice-checkout.policy";
@@ -536,6 +536,10 @@ export async function update(
       }
     }
     const nextStatus = updateData.status ?? existing.status;
+    // Older clients can publish a draft and change its discount in one PATCH.
+    if (existing.status === "DRAFT" && nextStatus !== "DRAFT" && nextStatus !== "VOID") {
+      await assertScheduleMatchesTotal(tx, id, financialChange ? totalAmount : existing.totalAmount);
+    }
     if (nextStatus === 'VOID') updateData.amountDue = 0;
     if (nextStatus === "PAID")
       updateData.paidAt = existing.paidAt ?? new Date();
@@ -574,6 +578,7 @@ export async function send(
     }
     if (invoice.status === "PAID" || invoice.status === "VOID")
       throw new ValidationError("Paid or void invoices cannot be sent");
+    await assertScheduleMatchesTotal(tx, invoiceId, invoice.totalAmount);
     const result = await tx.invoice.update({
       where: { id: invoiceId },
       data: {

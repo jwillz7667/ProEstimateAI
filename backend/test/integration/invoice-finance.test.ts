@@ -5,7 +5,7 @@ import * as finance from "../../src/modules/invoice-finance/invoice-finance.serv
 import * as invoices from "../../src/modules/invoices/invoices.service";
 import { recordInvoicePaymentSchema } from "../../src/modules/invoice-finance/invoice-finance.validators";
 
-beforeEach(async () => { await prisma.$executeRawUnsafe('TRUNCATE TABLE "Company" RESTART IDENTITY CASCADE'); });
+beforeEach(async () => { await prisma.$executeRawUnsafe('TRUNCATE TABLE "Company", "Plan" RESTART IDENTITY CASCADE'); });
 
 async function fixture() {
   const company = await prisma.company.create({ data: { name: "Invoice finance" } });
@@ -16,6 +16,23 @@ async function fixture() {
     companyId: company.id, projectId: project.id, clientId: client.id, invoiceNumber: "FIN-1",
     status: "SENT", subtotal: 100, totalAmount: 100, amountDue: 100,
   } });
+  return { company, user, invoice };
+}
+
+async function scheduledDraft() {
+  const { company, user, invoice } = await fixture();
+  const plan = await prisma.plan.create({ data: {
+    code: "PRO_MONTHLY", displayName: "Pro", description: "Pro", featuresJson: { CAN_CREATE_INVOICE: true },
+  } });
+  await prisma.userEntitlement.create({ data: {
+    companyId: company.id, userId: user.id, planId: plan.id, status: "PRO_ACTIVE",
+    renewalDate: new Date(Date.now() + 86_400_000),
+  } });
+  await prisma.invoice.update({ where: { id: invoice.id }, data: { status: "DRAFT" } });
+  await finance.replaceSchedule(invoice.id, company.id, {
+    expected_total: 100,
+    installments: [{ title: "Deposit", amount: 30 }, { title: "Completion", amount: 70 }],
+  });
   return { company, user, invoice };
 }
 
@@ -65,6 +82,47 @@ describe("invoice receipts and schedules", () => {
     expect(result.installments.map((item) => item.paid_amount)).toEqual([30, 10]);
     expect(result.installments.map((item) => item.amount_due)).toEqual([0, 60]);
     await expect(finance.replaceSchedule(invoice.id, company.id, { expected_total: 100, installments: [{ title: "Full", amount: 100 }] })).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("keeps a revised invoice private until its payment schedule is corrected", async () => {
+    const { company, user, invoice } = await scheduledDraft();
+    await invoices.update(invoice.id, company.id, { discount_amount: 10.01 });
+    await expect(invoices.send(invoice.id, company.id, user.id)).rejects.toMatchObject({ statusCode: 409 });
+    const draft = await finance.getFinance(invoice.id, company.id);
+    expect(draft.invoice).toMatchObject({ status: "draft", sent_at: null, total_amount: 89.99 });
+    expect(draft.installments.map(item => item.amount)).toEqual([30, 70]);
+    expect(await prisma.activityLogEntry.count({ where: { action: "INVOICE_SENT" } })).toBe(0);
+    await expect(finance.getSharedInvoice(invoice.shareToken)).rejects.toMatchObject({ statusCode: 404 });
+
+    await finance.replaceSchedule(invoice.id, company.id, {
+      expected_total: 89.99,
+      installments: [{ title: "Deposit", amount: 30 }, { title: "Completion", amount: 59.99 }],
+    });
+    await invoices.send(invoice.id, company.id, user.id);
+    const shared = await finance.getSharedInvoice(invoice.shareToken);
+    expect(shared.invoice).toMatchObject({ status: "sent", total_amount: 89.99 });
+    expect(shared.installments.map(item => item.amount)).toEqual([30, 59.99]);
+  });
+
+  it.each(["sent", "viewed", "overdue"] as const)("checks the new total before a legacy PATCH sets status to %s", async status => {
+    const { company, invoice } = await scheduledDraft();
+    await expect(invoices.update(invoice.id, company.id, { status, discount_amount: 0.01 }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    const draft = await finance.getFinance(invoice.id, company.id);
+    expect(draft.invoice).toMatchObject({ status: "draft", sent_at: null, total_amount: 100, discount_amount: 0 });
+    expect(draft.share_url).toBeNull();
+    await invoices.update(invoice.id, company.id, { status });
+    expect((await finance.getSharedInvoice(invoice.shareToken)).invoice.status).toBe(status);
+  });
+
+  it("compares scheduled installments to the full invoice even when credits cover the balance", async () => {
+    const { company, user, invoice } = await scheduledDraft();
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { creditAmount: 100, amountDue: 0 } });
+    const sent = await invoices.send(invoice.id, company.id, user.id);
+    expect(sent.status).toBe("PAID");
+    const shared = await finance.getSharedInvoice(invoice.shareToken);
+    expect(shared.installments.map(item => item.amount_due)).toEqual([0, 0]);
+    expect(shared.installments.map(item => item.credit_amount)).toEqual([30, 70]);
   });
 
   it("retains payment history for cumulative balance updates made by older app builds", async () => {

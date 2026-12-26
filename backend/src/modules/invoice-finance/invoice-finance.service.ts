@@ -111,6 +111,23 @@ export async function recordLegacyBalanceChange(
   } });
 }
 
+/** Called under the same invoice row lock as replaceSchedule. Draft edits may
+ * change the total after scheduling. Payments and credits settle installments
+ * without changing the gross amount that the schedule must cover. */
+export async function assertScheduleMatchesTotal(
+  tx: Prisma.TransactionClient,
+  invoiceId: string,
+  totalAmount: Prisma.Decimal | number,
+) {
+  const { _sum } = await tx.invoiceInstallment.aggregate({
+    where: { invoiceId },
+    _sum: { amount: true },
+  });
+  if (_sum.amount !== null && !_sum.amount.equals(totalAmount)) {
+    throw new ConflictError("Update the payment schedule to match the invoice total before sending.");
+  }
+}
+
 export async function replaceSchedule(id: string, companyId: string, input: InvoiceScheduleInput) {
   await prisma.$transaction(async (tx) => {
     const invoice = await lockedInvoice(tx, id, companyId);
