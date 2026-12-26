@@ -258,19 +258,8 @@ final class ProjectCreationViewModel {
         case .photos:
             guard !isLoadingImages, customInstructionsCharacterCount <= maxCustomInstructionsLength,
                   detailsValidationMessage == nil else { return false }
-            // Service trades (plumbing, HVAC, …) and recurring lawn care
-            // don't need an uploaded photo — service trades aren't
-            // redesigning anything, and lawn care generates from its prompt
-            // + the measured polygon captured in the next step. Visual
-            // remodel types still need at least one before-photo so the AI
-            // has a surface to remodel against. A resolved prompt (either a
-            // suggestion card or custom instructions) is always required.
-            if !shouldGenerateAI { return true }
-            let needsPhoto = selectedProjectType?.requiresReferencePhoto ?? true
-            if !needsPhoto {
-                return hasResolvedPrompt
-            }
-            return !selectedImageData.isEmpty && hasResolvedPrompt
+            // detailsValidationMessage already enforces the photo requirement.
+            return !shouldGenerateAI || hasResolvedPrompt
         case .lawnMap:
             // Polygon must be closed (3+ vertices) before we can
             // estimate per-area pricing.
@@ -280,10 +269,14 @@ final class ProjectCreationViewModel {
         }
     }
 
+    var requiresReferencePhoto: Bool {
+        selectedProjectType?.requiresReferencePhoto(
+            useAI: shouldGenerateAI, previewEnabled: aiPreviewEnabled
+        ) ?? false
+    }
+
     var detailsValidationMessage: String? {
-        if shouldGenerateAI, aiPreviewEnabled,
-           selectedProjectType?.requiresReferencePhoto == true,
-           selectedImageData.isEmpty {
+        if requiresReferencePhoto && selectedImageData.isEmpty {
             return "Add a project photo to create an AI design preview, or turn off AI to save manually."
         }
         if let error = projectNameValidationMessage { return error }

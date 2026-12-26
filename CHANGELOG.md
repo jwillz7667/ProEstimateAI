@@ -33,6 +33,7 @@ Dates are in `YYYY-MM-DD` format.
 ## [Unreleased]
 
 ### Fixed
+- Allow notes-only AI remodel estimates when the contractor turns off the design preview.
 - Stop redundant AI calls on account refusals and avoid buying another render after an uncertain PiAPI task. Record provider usage counts when available.
 - Use the supported DeepSeek Flash model name for estimates and support chat, keeping thinking off by default.
 - Update backend and web production dependencies and verify request validation and proposal behavior.

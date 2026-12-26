@@ -162,14 +162,8 @@ struct PhotosAndPromptStep: View {
         return "\(count) photo\(count == 1 ? "" : "s") selected"
     }
 
-    /// Whether photo upload is optional for the active flow. Lawn-care
-    /// captures the lawn polygon on the next step (the load-bearing input);
-    /// home-service trades (plumbing, cleaning, repairs) aren't redesigning
-    /// anything, so the before-photo is documentation, not a precondition.
-    /// Manual projects never require an upload. AI remodel flows follow
-    /// the same reference-photo rule as the view model's Next-button gate.
     private var photosOptional: Bool {
-        !viewModel.shouldGenerateAI || !(viewModel.selectedProjectType?.requiresReferencePhoto ?? true)
+        !viewModel.requiresReferencePhoto
     }
 
     private var isServiceTradeFlow: Bool {

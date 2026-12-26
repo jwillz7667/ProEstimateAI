@@ -12,6 +12,14 @@ struct ProjectCreationNavigationTests {
     }
 
     static func main() throws {
+        for type in Project.ProjectType.allCases {
+            try expect(!type.requiresReferencePhoto(useAI: false, previewEnabled: true), "Manual jobs can omit photos")
+            try expect(!type.requiresReferencePhoto(useAI: true, previewEnabled: false), "Text-only AI jobs can omit photos")
+        }
+        try expect(Project.ProjectType.kitchen.requiresReferencePhoto(useAI: true, previewEnabled: true), "Visual edits need a before photo")
+        try expect(!Project.ProjectType.plumbing.requiresReferencePhoto(useAI: true, previewEnabled: true), "Service photos stay optional")
+        try expect(!Project.ProjectType.lawnCare.requiresReferencePhoto(useAI: true, previewEnabled: true), "Lawn measurement does not require a photo")
+
         for includesLawn in [false, true] {
             let expected: [ProjectCreationStep] = includesLawn ? [.type, .photos, .lawnMap] : [.type, .photos]
             let steps = ProjectCreationStep.inputSteps(includesLawnMeasurement: includesLawn)

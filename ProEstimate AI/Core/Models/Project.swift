@@ -216,11 +216,10 @@ struct Project: Codable, Identifiable, Hashable, Sendable {
             }
         }
 
-        /// Whether the creation wizard requires a reference photo before the
-        /// user can generate. Service trades and recurring lawn care skip the
-        /// requirement — the photo is optional context, not a precondition.
-        var requiresReferencePhoto: Bool {
-            !(isServiceTrade || self == .lawnCare)
+        /// Only a visual remodel preview needs the original photo. Estimates
+        /// without a preview, service trades and lawn care can use notes alone.
+        func requiresReferencePhoto(useAI: Bool, previewEnabled: Bool) -> Bool {
+            useAI && previewEnabled && !isServiceTrade && self != .lawnCare
         }
 
         /// Default for whether a new project of this type generates an AI
