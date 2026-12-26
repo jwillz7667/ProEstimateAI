@@ -1,6 +1,7 @@
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { AppError } from './errors';
+import { chatOptions, firstChoice, isRetryableStatus } from './deepseek';
 import { parseModelJson } from './llm-json';
 import {
   clampLaborRate,
@@ -18,7 +19,6 @@ import type { QualityTier } from './prompts/types';
 // JSON-mode output. No SDK needed — the request shape is a standard chat
 // completion over HTTPS, so we use native fetch to keep the dep surface small.
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
-const DEEPSEEK_MODEL = env.DEEPSEEK_MODEL;
 
 /// Max attempts including the initial one — 3 tries covers the vast majority
 /// of DeepSeek transient 5xxs; TOTAL_BUDGET_MS bounds the caller's latency.
@@ -241,15 +241,15 @@ async function callDeepSeekWithRetry(prompt: string): Promise<unknown> {
       // user-facing 502.
       try {
         return parseModelJson(text);
-      } catch (parseErr) {
+      } catch {
         logger.warn(
-          { textPreview: text.slice(0, 500) },
+          { responseLength: text.length },
           'Failed to parse estimate-gen JSON — retrying',
         );
         throw new AppError(
           502,
           'AI_UNPARSEABLE',
-          parseErr instanceof Error ? parseErr.message : 'AI returned unparseable JSON.',
+          'AI returned unparseable JSON.',
         );
       }
     } catch (err) {
@@ -303,15 +303,11 @@ async function callDeepSeek(
         Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        ...chatOptions(0.3),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: 'Produce the estimate JSON now. Output the JSON object only.' },
         ],
-        // 0.3 keeps line-item variety without letting the model invent novel
-        // pricing scales — the tier-bounds clamp catches drift, but a lower
-        // temperature reduces how often we have to clamp in the first place.
-        temperature: 0.3,
         response_format: { type: 'json_object' },
         max_tokens: 8192,
       }),
@@ -319,12 +315,12 @@ async function callDeepSeek(
     });
 
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
+      await response.body?.cancel().catch(() => undefined);
       // Never forward the provider's status: a DeepSeek 401 (bad key) sent
       // to iOS as our own 401 makes the app treat it as an expired session
-      // and sign the user out. Provider details stay in the server log.
+      // and sign the user out. Record only the HTTP status.
       logger.warn(
-        { status: response.status, body: body.slice(0, 500) },
+        { provider: 'deepseek', status: response.status },
         'DeepSeek returned an error response',
       );
       if (isRetryableStatus(response.status)) {
@@ -333,10 +329,7 @@ async function callDeepSeek(
       throw new ProviderRejectedError(response.status);
     }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
-    };
-    const choice = payload.choices?.[0];
+    const choice = firstChoice('estimate', await response.json());
     const content = choice?.message?.content ?? '';
 
     // A truncated completion is never salvageable as JSON — surface as a
@@ -380,12 +373,6 @@ class ProviderRejectedError extends AppError {
     this.providerStatus = providerStatus;
   }
   providerStatus: number;
-}
-
-function isRetryableStatus(status: number): boolean {
-  // 502 covers our own AI_TRUNCATED / AI_TRANSPORT_ERROR — both are worth
-  // another try. Everything ≥500 is retryable, plus the standard 408/429.
-  return status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
 }
 
 function sleep(ms: number): Promise<void> {

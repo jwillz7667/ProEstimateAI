@@ -25,10 +25,9 @@ const envSchema = z.object({
     .default("google,piapi")
     .transform((value) => value.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean))
     .pipe(z.array(z.enum(["google", "piapi", "fal"])).min(1)),
-  // Model id for every DeepSeek call. Configurable because DeepSeek has been
-  // renaming models (deepseek-chat -> deepseek-v4-flash); switch on Railway
-  // after a test call instead of shipping a code change.
-  DEEPSEEK_MODEL: z.string().min(1).default("deepseek-chat"),
+  // The retired deepseek-chat alias used non-thinking mode. Preserve that
+  // behavior on its replacement and allow an explicit deployment override.
+  DEEPSEEK_MODEL: z.string().trim().min(1).default("deepseek-flash"),
   PIAPI_API_KEY: z.string().min(1).optional(),
   ADMIN_EMAILS: z.string().optional().default(""),
   GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),

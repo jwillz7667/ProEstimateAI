@@ -98,6 +98,15 @@ describe("generation service provider configuration", () => {
     expect(mocks.db.aIGeneration.update.mock.calls.some(([call]) => call.data.status === "FAILED")).toBe(false);
   });
 
+  it("keeps text-only projects off every image provider while requesting materials and labor", async () => {
+    await create("project", "company", "user", { prompt: "Paint trim", generate_preview: false });
+    await vi.waitFor(() => expect(mocks.materials).toHaveBeenCalledOnce());
+    expect(mocks.labor).toHaveBeenCalledOnce();
+    expect(mocks.db.asset.findFirst).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.recordUsage).toHaveBeenCalledOnce();
+  });
+
   it("marks a preview failed without contacting providers when no key exists", async () => {
     mocks.env.FAL_KEY = undefined;
     await create("project", "company", "user", { prompt: "Repaint siding", generate_preview: true });

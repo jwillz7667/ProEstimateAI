@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 export const runtime = "edge";
 
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || "deepseek-chat";
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-flash";
 
 /// How much of the user's prior chat to forward. The client also caps this,
 /// and the server applies the same ceiling to bound upstream cost.
@@ -207,7 +207,9 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: DEEPSEEK_MODEL,
         messages: [{ role: "system", content: SYSTEM_PROMPT }, ...clean],
-        temperature: 0.4,
+        ...(DEEPSEEK_MODEL === "deepseek-flash" || DEEPSEEK_MODEL === "deepseek-v4-flash"
+          ? { thinking: { type: "disabled" } }
+          : { temperature: 0.4 }),
         max_tokens: 700,
         stream: true,
       }),

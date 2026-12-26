@@ -47,6 +47,9 @@ test('support prompt matches current plans and trims forwarded history', async (
   let payload;
   const post = loadRoute(async (_, init) => { payload = JSON.parse(init.body); return new Response('data: [DONE]\n\n'); });
   await post(request({ messages: Array.from({ length: 12 }, (_, index) => ({ role: 'user', content: String(index) })) }));
+  assert.equal(payload.model, 'deepseek-flash');
+  assert.equal(payload.thinking.type, 'disabled');
+  assert.equal(payload.max_tokens, 700);
   assert.equal(payload.messages.length, 11);
   assert.equal(payload.messages[1].content, '2');
   assert.match(payload.messages[0].content, /suggestions require an active Apple trial or paid Pro subscription/);

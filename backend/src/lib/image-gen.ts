@@ -12,7 +12,7 @@ import {
 import { env } from "../config/env";
 import { logger } from "../config/logger";
 import { aspectRatioForProjectType } from "./image-framing";
-import { generatePreviewImagePiAPI } from "./piapi-image-gen";
+import { generatePreviewImagePiAPI, PiAPITaskUnresolved } from "./piapi-image-gen";
 import { generatePreviewImageFal, ImageSafetyError } from "./fal-image-gen";
 import { getImagePrompt, getProviderImagePrompt } from "./prompts";
 import {
@@ -163,7 +163,7 @@ export async function generatePreviewImage(
     return null;
   }
 
-  for (const provider of env.IMAGE_PROVIDER_ORDER) {
+  for (const provider of new Set(env.IMAGE_PROVIDER_ORDER)) {
     if (provider === "fal") {
       if (!env.FAL_KEY) continue;
       try {
@@ -197,7 +197,11 @@ export async function generatePreviewImage(
         }
         logger.warn({ provider: "google" }, "Google GenAI returned null; trying next provider");
       } catch (googleErr) {
-        logger.error({ err: googleErr, provider: "google" }, "Google GenAI generation failed; trying next provider");
+        if (googleErr instanceof ImageSafetyError) {
+          logger.warn({ provider: "google" }, "Image safety rejection; generation stopped");
+          return null;
+        }
+        logger.error({ provider: "google" }, "Google GenAI generation failed; trying next provider");
       }
       continue;
     }
@@ -220,7 +224,15 @@ export async function generatePreviewImage(
       }
       logger.warn({ provider: "piapi" }, "PiAPI returned null; trying next provider");
     } catch (piErr) {
-      logger.error({ err: piErr, provider: "piapi" }, "PiAPI generation failed; trying next provider");
+      if (piErr instanceof PiAPITaskUnresolved) {
+        logger.warn({ provider: "piapi" }, "Possibly billed task has no usable result, stopping provider fallback");
+        return null;
+      }
+      if (piErr instanceof ImageSafetyError) {
+        logger.warn({ provider: "piapi" }, "Image safety rejection; generation stopped");
+        return null;
+      }
+      logger.error({ provider: "piapi" }, "PiAPI generation failed; trying next provider");
     }
   }
 
@@ -323,12 +335,11 @@ async function generatePreviewImageGoogle(
         config: config(true),
       });
     } catch (err) {
-      // A 400 means the request was rejected before any image was billed. If
-      // the thinking setting is the cause, one retry without it keeps Google
-      // as the provider instead of falling through to PiAPI.
-      if (!(thinkingLevel && err instanceof ApiError && err.status === 400)) throw err;
+      // Only retry an explicit thinking-configuration rejection. Other bad
+      // requests do not benefit from submitting the same content again.
+      if (!(thinkingLevel && err instanceof ApiError && err.status === 400 && /thinking/i.test(err.message))) throw err;
       logger.warn(
-        { provider: "google", thinkingLevel, err: err.message.slice(0, 300) },
+        { provider: "google", thinkingLevel, status: err.status },
         "Google rejected the image request; retrying without a thinking level",
       );
       response = await ai.models.generateContent({
@@ -340,11 +351,21 @@ async function generatePreviewImageGoogle(
 
     const durationMs = Date.now() - startMs;
     logger.info(
-      { durationMs, model: NANO_BANANA_2_1_MODEL, provider: "google" },
+      {
+        durationMs, model: NANO_BANANA_2_1_MODEL, provider: "google",
+        inputTokens: response.usageMetadata?.promptTokenCount,
+        outputTokens: response.usageMetadata?.candidatesTokenCount,
+        thinkingTokens: response.usageMetadata?.thoughtsTokenCount,
+      },
       "Google GenAI generation complete",
     );
 
-    const parts = response.candidates?.[0]?.content?.parts;
+    const candidate = response.candidates?.[0];
+    if (response.promptFeedback?.blockReason ||
+        /SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(candidate?.finishReason ?? "")) {
+      throw new ImageSafetyError();
+    }
+    const parts = candidate?.content?.parts;
     if (!parts) {
       logger.warn("Google GenAI returned no parts");
       return null;
@@ -368,8 +389,9 @@ async function generatePreviewImageGoogle(
     logger.warn("Google GenAI returned no image data in parts");
     return null;
   } catch (err) {
+    if (err instanceof ImageSafetyError) throw err;
     logger.error(
-      { err, provider: "google" },
+      { provider: "google", status: err instanceof ApiError ? err.status : undefined },
       "Google GenAI image generation failed",
     );
     return null;

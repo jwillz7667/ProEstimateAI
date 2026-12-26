@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // mutable object so individual tests can toggle DEEPSEEK_API_KEY.
 const mockEnv = vi.hoisted(() => ({
   DEEPSEEK_API_KEY: "sk-test" as string | undefined,
-  DEEPSEEK_MODEL: "deepseek-chat",
+  DEEPSEEK_MODEL: "deepseek-flash",
 }));
 vi.mock("../config/env", () => ({ env: mockEnv }));
 vi.mock("../config/logger", () => ({
@@ -165,6 +165,7 @@ describe("generateEstimate", () => {
     expect(url).toBe("https://api.deepseek.com/chat/completions");
     expect((init as RequestInit).method).toBe("POST");
     const headers = (init as RequestInit).headers as Record<string, string>;
+    expect(JSON.parse(init.body)).toMatchObject({ model: "deepseek-flash", thinking: { type: "disabled" } });
     expect(headers.Authorization).toBe("Bearer sk-test");
   });
 

@@ -33,6 +33,8 @@ Dates are in `YYYY-MM-DD` format.
 ## [Unreleased]
 
 ### Fixed
+- Stop redundant AI calls on account refusals and avoid buying another render after an uncertain PiAPI task. Record provider usage counts when available.
+- Use the supported DeepSeek Flash model name for estimates and support chat, keeping thinking off by default.
 - Update backend and web production dependencies and verify request validation and proposal behavior.
 - Use invoice currency throughout exported PDFs and keep page footers on the pages they describe.
 - Check installment totals under the invoice lock before publishing drafts or sending invoices.

@@ -1,3 +1,4 @@
+import { ImageSafetyError } from "./fal-image-gen";
 import { env } from "../config/env";
 import { logger } from "../config/logger";
 import { aspectRatioForProjectType, aspectRatioForReferencePhoto } from "./image-framing";
@@ -55,6 +56,26 @@ interface PiAPITaskResponse {
 
 // ─── HTTP Helpers ───────────────────────────────────────────────────────────
 
+// A provider may return HTTP 500 for depleted credits. Classify these
+// locally and never log the raw body, which can echo customer inputs.
+class PiAPIError extends Error {
+  constructor(readonly status: number, readonly reason: "credits" | "request" | "unavailable") {
+    super("PiAPI " + reason);
+  }
+}
+
+function taskError(status: number, detail: string) {
+  if (/content.policy|safety|nsfw|moderation/i.test(detail)) return new ImageSafetyError();
+  if (/insufficient|credits?|balance|billing|quota/i.test(detail)) return new PiAPIError(status, "credits");
+  return new PiAPIError(status, status === 503 || status === 404 ? "unavailable" : "request");
+}
+
+/** A second model is only safe before the first submission is accepted. */
+class ModelUnavailable extends Error {}
+
+/** The provider may have charged for this job. Stop the entire fallback chain. */
+export class PiAPITaskUnresolved extends Error {}
+
 async function piapiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const apiKey = env.PIAPI_API_KEY;
   if (!apiKey) {
@@ -75,9 +96,7 @@ async function piapiFetch<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const text = await response.text().catch(() => "no body");
-    throw new Error(
-      `PiAPI request failed: ${response.status} ${response.statusText} — ${text}`,
-    );
+    throw taskError(response.status, text);
   }
 
   return response.json() as Promise<T>;
@@ -95,9 +114,8 @@ async function downloadImageAsBase64(
   try {
     const response = await fetch(imageUrl, { signal: controller.signal });
     if (!response.ok) {
-      throw new Error(
-        `Image download failed: ${response.status} ${response.statusText}`,
-      );
+      await response.body?.cancel().catch(() => undefined);
+      throw taskError(response.status, "");
     }
 
     const contentType = response.headers.get("content-type") || "image/png";
@@ -113,23 +131,47 @@ async function downloadImageAsBase64(
 // ─── Task Lifecycle ─────────────────────────────────────────────────────────
 
 async function createTask(request: PiAPICreateRequest): Promise<string> {
-  const result = await piapiFetch<PiAPITaskResponse>("/task", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
-
-  if (result.code !== 200 || !result.data?.task_id) {
-    throw new Error(
-      `PiAPI create task failed: code=${result.code} message=${result.message}`,
-    );
+  try {
+    const result = await piapiFetch<PiAPITaskResponse>("/task", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+    if (!Number.isInteger(result?.code)) throw new PiAPITaskUnresolved();
+    if (result.code !== 200) {
+      throw taskError(result.code, JSON.stringify([result.message, result.data?.error]));
+    }
+    if (typeof result.data?.task_id !== "string" || !result.data.task_id.trim()) {
+      throw new PiAPITaskUnresolved();
+    }
+    return result.data.task_id;
+  } catch (err) {
+    if (err instanceof ImageSafetyError) throw err;
+    // A timeout or a malformed response cannot rule out a successful POST.
+    if (!(err instanceof PiAPIError)) throw new PiAPITaskUnresolved();
+    if (err.reason === "unavailable") throw new ModelUnavailable();
+    if (err.reason === "request" && err.status >= 500) throw new PiAPITaskUnresolved();
+    throw err;
   }
+}
 
-  return result.data.task_id;
+/** Retry a transient read once, without resubmitting a paid job. */
+async function retryRead<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    const transient = err instanceof PiAPIError
+      ? err.reason !== "credits" && (err.status === 429 || err.status >= 500)
+      : err instanceof TypeError || (err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name));
+    if (!transient) throw err;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return read();
+  }
 }
 
 async function pollTask(taskId: string): Promise<PiAPITaskResponse["data"]> {
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
-    const result = await piapiFetch<PiAPITaskResponse>(`/task/${taskId}`);
+    const result = await retryRead(() => piapiFetch<PiAPITaskResponse>(`/task/${taskId}`));
+    if (result.code !== 200) throw taskError(result.code, JSON.stringify([result.message, result.data?.error]));
 
     const status = result.data?.status;
 
@@ -138,11 +180,7 @@ async function pollTask(taskId: string): Promise<PiAPITaskResponse["data"]> {
     }
 
     if (status === "failed") {
-      const errMsg =
-        result.data?.error?.message ||
-        result.data?.error?.raw_message ||
-        "Unknown error";
-      throw new Error(`PiAPI task failed: ${errMsg}`);
+      throw taskError(result.data.error?.code ?? 500, JSON.stringify([result.message, result.data.error]));
     }
 
     // Still pending/processing — wait before next poll
@@ -221,52 +259,26 @@ export async function generatePreviewImagePiAPI(
     "Starting PiAPI image generation",
   );
 
-  try {
-    // Attempt with Nano Banana 2.1 first.
-    const result = await attemptGeneration(
-      taskType,
-      prompt,
-      imageUrls,
-      aspectRatio,
-    );
-    if (result) {
+  for (const model of [taskType, "nano-banana-2"]) {
+    try {
+      const result = await attemptGeneration(model, prompt, imageUrls, aspectRatio);
       const durationMs = Date.now() - startMs;
-      logger.info(
-        { durationMs, taskType, provider: "piapi" },
-        "PiAPI generation completed",
-      );
+      logger.info({ durationMs, taskType: model, provider: "piapi" }, "PiAPI generation completed");
       return { ...result, durationMs };
+    } catch (error) {
+      if (error instanceof ImageSafetyError || error instanceof PiAPITaskUnresolved) throw error;
+      if (model === taskType && error instanceof ModelUnavailable) {
+        logger.warn({ taskType: model }, "PiAPI model unavailable before acceptance, trying compatibility model");
+        continue;
+      }
+      logger.warn({
+        provider: "piapi", taskType: model,
+        reason: error instanceof PiAPIError ? error.reason : "task-failed",
+        status: error instanceof PiAPIError ? error.status : undefined,
+      }, "PiAPI image generation stopped");
+      return null;
     }
-  } catch (primaryErr) {
-    logger.warn(
-      { err: primaryErr, taskType },
-      "PiAPI nano-banana-2.1 failed, trying nano-banana-2 fallback",
-    );
   }
-
-  // Fallback: try nano-banana-2 within PiAPI
-  try {
-    const fallbackResult = await attemptGeneration(
-      "nano-banana-2",
-      prompt,
-      imageUrls,
-      aspectRatio,
-    );
-    if (fallbackResult) {
-      const durationMs = Date.now() - startMs;
-      logger.info(
-        { durationMs, taskType: "nano-banana-2", provider: "piapi-fallback" },
-        "PiAPI fallback generation completed",
-      );
-      return { ...fallbackResult, durationMs };
-    }
-  } catch (fallbackErr) {
-    logger.error(
-      { err: fallbackErr },
-      "PiAPI nano-banana-2 fallback also failed",
-    );
-  }
-
   return null;
 }
 
@@ -275,7 +287,7 @@ async function attemptGeneration(
   prompt: string,
   imageUrls: string[],
   aspectRatio: string,
-): Promise<Omit<GeneratedImage, "durationMs"> | null> {
+): Promise<Omit<GeneratedImage, "durationMs">> {
   const request: PiAPICreateRequest = {
     model: "gemini",
     task_type: taskType,
@@ -291,10 +303,19 @@ async function attemptGeneration(
 
   const taskId = await createTask(request);
   logger.info(
-    { taskId, taskType },
+    { provider: "piapi", taskType },
     "PiAPI task created, polling for completion",
   );
 
+  try {
+    return await readTaskImage(taskId);
+  } catch (error) {
+    if (error instanceof ImageSafetyError) throw error;
+    throw new PiAPITaskUnresolved();
+  }
+}
+
+async function readTaskImage(taskId: string): Promise<Omit<GeneratedImage, "durationMs">> {
   const completedTask = await pollTask(taskId);
 
   // Extract image URL from output
@@ -302,15 +323,11 @@ async function attemptGeneration(
     completedTask.output?.image_urls?.[0] || completedTask.output?.image_url;
 
   if (!imageUrl) {
-    logger.warn(
-      { taskId, taskType },
-      "PiAPI task completed but no image URL in output",
-    );
-    return null;
+    throw new PiAPITaskUnresolved();
   }
 
   // Download image and convert to base64
-  const { base64Data, mimeType } = await downloadImageAsBase64(imageUrl);
+  const { base64Data, mimeType } = await retryRead(() => downloadImageAsBase64(imageUrl));
   return { base64Data, mimeType };
 }
 

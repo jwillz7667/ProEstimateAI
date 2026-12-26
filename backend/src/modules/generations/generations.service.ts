@@ -250,7 +250,7 @@ async function processGeneration(
       // Fire-and-forget, mirroring the image path: the estimate output for a
       // text-only generation is the COMPLETED record itself, so material/labor
       // suggestion is non-critical. Awaiting it inside this try would let a
-      // transient Gemini failure flip an already-COMPLETED generation back to
+      // transient text generation failure flip an already-COMPLETED generation back to
       // FAILED — a regression the client would surface as a hard error. The
       // iOS wizard polls the materials endpoint separately and degrades
       // gracefully if they never arrive.
@@ -307,7 +307,7 @@ async function processGeneration(
       );
     }
 
-    // Call image generation with provider fallback (fal → Google GenAI → PiAPI).
+    // Call image generation with the configured provider order.
     const result = await generatePreviewImage(
       prompt,
       context,
@@ -388,7 +388,7 @@ async function processGeneration(
 }
 
 /**
- * After image generation completes, call Gemini text model to generate
+ * After image generation completes, call the text model to generate
  * material suggestions and labor estimates, then store them in the DB.
  * Finally, auto-creates an estimate with the generated materials as line items.
  */
@@ -724,7 +724,7 @@ export async function autoCreateEstimate(
     );
   }
 
-  // Only add a default flat labor line if Gemini did not already provide
+  // Only add a default flat labor line if the model did not already provide
   // labor estimates — otherwise the estimate double-counts labor.
   if (!hasGeneratedLabor) {
     const labor =

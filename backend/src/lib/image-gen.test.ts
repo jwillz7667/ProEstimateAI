@@ -314,17 +314,14 @@ describe("PiAPI reference safety", () => {
     expect(await generatePreviewImagePiAPI({ userPrompt: "Create a concept", context })).not.toBeNull();
   });
 
-  it("tries the compatibility model when Nano Banana 2.1 finishes without an image", async () => {
-    const fetchMock = mockPiAPISuccess();
-    fetchMock.mockReset()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 200, data: { task_id: "empty-task" } })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 200, data: { status: "completed", output: null } })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 200, data: { task_id: "fallback-task" } })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 200, data: { status: "completed", output: { image_urls: ["https://assets.example.test/output.png"] } } })))
-      .mockResolvedValueOnce(new Response(Buffer.from(source.base64Data, "base64"), { headers: { "content-type": "image/png" } }));
-    expect(await generatePreviewImagePiAPI({ userPrompt: "Create a concept", context })).not.toBeNull();
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).task_type).toBe("nano-banana-2.1");
-    expect(JSON.parse(fetchMock.mock.calls[2][1].body).task_type).toBe("nano-banana-2");
+  it("does not buy another render when a completed task has no image URL", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    const api = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { task_id: "empty-task" } }))
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { status: "completed", output: null } }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImage("Create a concept", context)).toBeNull();
+    expect(api).toHaveBeenCalledTimes(2);
   });
 
   it("returns null when both Nano Banana versions are unavailable", async () => {
@@ -333,5 +330,95 @@ describe("PiAPI reference safety", () => {
     expect(await generatePreviewImagePiAPI({ userPrompt: "Repaint", context, referencePhoto: source, referenceAssetUrl: sourceUrl })).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => JSON.parse(call[1].body).task_type)).toEqual(["nano-banana-2.1", "nano-banana-2"]);
+  });
+});
+
+describe("provider spend boundaries", () => {
+  it.each([400, 401, 402, 403, 429, 500])("does not resubmit a PiAPI credit rejection (HTTP %i)", async status => {
+    const api = vi.fn(async () => new Response('{"message":"Insufficient credits"}', { status }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImagePiAPI({ userPrompt: "Paint", context })).toBeNull();
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a provider credit error inside a successful HTTP response without resubmitting", async () => {
+    const api = vi.fn(async () => Response.json({ code: 500, message: "Insufficient credits" }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImagePiAPI({ userPrompt: "Paint", context })).toBeNull();
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops across providers after a PiAPI moderation rejection", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    const api = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { task_id: "one" } }))
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { status: "failed", error: { message: "safety rejection" } } }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not buy a second render after an ambiguous submission", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    const api = vi.fn().mockRejectedValue(new Error("timeout"));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops across providers when a successful submission has no task ID", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    const api = vi.fn(async () => Response.json({ code: 200, data: {} }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+
+  it("can still fail over after a definitive PiAPI credit refusal", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Insufficient credits", { status: 500 })));
+    expect(await generatePreviewImage("Paint", context)).not.toBeNull();
+    expect(mocks.generateContent).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers a transient poll failure using the same paid task", async () => {
+    const api = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { task_id: "one" } }))
+      .mockResolvedValueOnce(new Response("Busy", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { status: "completed", output: { image_url: sourceUrl } } }))
+      .mockResolvedValueOnce(new Response("image"));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImagePiAPI({ userPrompt: "Paint", context })).not.toBeNull();
+    expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(api.mock.calls[1][0]).toBe(api.mock.calls[2][0]);
+  });
+
+  it("stops after an accepted task fails to download instead of buying another render", async () => {
+    mocks.env.IMAGE_PROVIDER_ORDER = ["piapi", "google"];
+    const api = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { task_id: "one" } }))
+      .mockResolvedValueOnce(Response.json({ code: 200, data: { status: "completed", output: { image_url: sourceUrl } } }))
+      .mockResolvedValue(new Response("Missing", { status: 404 }));
+    vi.stubGlobal("fetch", api);
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(mocks.generateContent).not.toHaveBeenCalled();
+    expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+  });
+
+  it("skips duplicate providers and never retries unrelated Google input errors", async () => {
+    const { ApiError } = await import("@google/genai");
+    mocks.env.IMAGE_PROVIDER_ORDER = ["google", "google"];
+    mocks.generateContent.mockRejectedValue(new ApiError({ message: "Invalid image", status: 400 }));
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(mocks.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not pay another provider to regenerate content blocked by Google", async () => {
+    mocks.generateContent.mockResolvedValueOnce({ promptFeedback: { blockReason: "SAFETY" } });
+    expect(await generatePreviewImage("Paint", context)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

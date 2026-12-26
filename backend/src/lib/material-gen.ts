@@ -11,6 +11,7 @@ import {
   clampMaterialCost,
   ClampResult,
 } from "./prompts/tier-bounds";
+import { chatOptions, firstChoice, isRetryableStatus } from "./deepseek";
 import { parseModelJson } from "./llm-json";
 
 // DeepSeek is OpenAI-compatible; the model (env.DEEPSEEK_MODEL) supports JSON-mode output
@@ -18,7 +19,6 @@ import { parseModelJson } from "./llm-json";
 // shape as estimate-gen.ts (native fetch + retry/backoff) to keep the
 // dependency surface small and the failure modes consistent.
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
-const DEEPSEEK_MODEL = env.DEEPSEEK_MODEL;
 
 const MAX_ATTEMPTS = 3;
 const INITIAL_BACKOFF_MS = 500;
@@ -127,7 +127,7 @@ CONTRACTOR'S REQUEST
 
   try {
     const parsed = (await callDeepSeekJsonWithRetry(
-      systemPrompt,
+      "materials", systemPrompt,
       "Produce the materials JSON now. Output the JSON object only.",
     )) as { materials?: unknown };
     const arr = Array.isArray(parsed?.materials) ? parsed.materials : [];
@@ -210,7 +210,7 @@ CONTRACTOR'S REQUEST
     );
     return materials;
   } catch (err) {
-    logger.error({ err }, "Material suggestion generation failed");
+    logger.error({ provider: "deepseek", status: err instanceof DeepSeekRejection ? err.status : undefined }, "Material suggestion generation failed");
     return [];
   }
 }
@@ -242,7 +242,7 @@ export async function generateLaborEstimates(
 
   try {
     const parsed = (await callDeepSeekJsonWithRetry(
-      systemPrompt,
+      "labor", systemPrompt,
       "Produce the labor JSON now. Output the JSON object only.",
     )) as {
       labor?: unknown;
@@ -298,7 +298,7 @@ export async function generateLaborEstimates(
     );
     return items;
   } catch (err) {
-    logger.error({ err }, "Labor estimate generation failed");
+    logger.error({ provider: "deepseek", status: err instanceof DeepSeekRejection ? err.status : undefined }, "Labor estimate generation failed");
     return [];
   }
 }
@@ -320,7 +320,14 @@ function defaultSearchQuery(materialName: string): string {
 // DeepSeek transport with retry/backoff
 // ---------------------------------------------------------------------------
 
+class DeepSeekRejection extends Error {
+  constructor(readonly status: number) {
+    super("DeepSeek rejected the request");
+  }
+}
+
 async function callDeepSeekJsonWithRetry(
+  operation: "materials" | "labor",
   systemPrompt: string,
   userKickoff: string,
 ): Promise<unknown> {
@@ -328,7 +335,7 @@ async function callDeepSeekJsonWithRetry(
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
-      const text = await callDeepSeek(systemPrompt, userKickoff);
+      const text = await callDeepSeek(operation, systemPrompt, userKickoff);
       if (!text.trim()) {
         throw new Error("DeepSeek returned an empty response");
       }
@@ -338,12 +345,13 @@ async function callDeepSeekJsonWithRetry(
       // completion almost always parses.
       return parseModelJson(text);
     } catch (err) {
+      if (err instanceof DeepSeekRejection) throw err;
       lastErr = err;
       const isLastAttempt = attempt === MAX_ATTEMPTS - 1;
       if (isLastAttempt) break;
       const delay = INITIAL_BACKOFF_MS * Math.pow(2, attempt);
       logger.warn(
-        { attempt: attempt + 1, delayMs: delay, err: String(err) },
+        { attempt: attempt + 1, delayMs: delay, operation, reason: err instanceof Error ? err.name : "unknown" },
         "DeepSeek call failed — retrying",
       );
       await sleep(delay);
@@ -354,6 +362,7 @@ async function callDeepSeekJsonWithRetry(
 }
 
 async function callDeepSeek(
+  operation: "materials" | "labor",
   systemPrompt: string,
   userKickoff: string,
 ): Promise<string> {
@@ -368,16 +377,11 @@ async function callDeepSeek(
         Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        ...chatOptions(0.2),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userKickoff },
         ],
-        // Low temperature locks the model onto the price anchors in the
-        // prompt — higher values cause it to drift toward MSRP-style
-        // numbers. 0.2 keeps variety between items without letting the
-        // model reinvent the pricing scale.
-        temperature: 0.2,
         response_format: { type: "json_object" },
         max_tokens: 4096,
       }),
@@ -385,19 +389,12 @@ async function callDeepSeek(
     });
 
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(
-        `DeepSeek HTTP ${response.status}${body ? `: ${body.slice(0, 500)}` : ""}`,
-      );
+      await response.body?.cancel().catch(() => undefined);
+      if (!isRetryableStatus(response.status)) throw new DeepSeekRejection(response.status);
+      throw new Error(`DeepSeek HTTP ${response.status}`);
     }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{
-        message?: { content?: string };
-        finish_reason?: string;
-      }>;
-    };
-    const choice = payload.choices?.[0];
+    const choice = firstChoice(operation, await response.json());
     if (choice?.finish_reason === "length") {
       throw new Error("DeepSeek response truncated before completion");
     }
