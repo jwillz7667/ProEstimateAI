@@ -99,8 +99,10 @@ struct SettingsView: View {
     private func performAccountDeletion() async {
         isDeletingAccount = true
         defer { isDeletingAccount = false }
+        let auditOwner = appState.currentUser?.id
         let succeeded = await viewModel.deleteAccount()
         if succeeded {
+            if let auditOwner { try? AuditNotebookStore.eraseUser(auditOwner) }
             appState.signOut(
                 entitlementStore: entitlementStore,
                 usageMeterStore: usageMeterStore

@@ -129,6 +129,8 @@ enum APIEndpoint: Sendable {
     // MARK: - Invoice Line Items
 
     case listInvoiceLineItems(invoiceId: String)
+    case auditAdjustment(id: String, body: Encodable & Sendable)
+    case sendReviewedInvoice(id: String, body: Encodable & Sendable)
 
     // MARK: - Pricing Profiles
 
@@ -260,7 +262,8 @@ extension APIEndpoint {
         case .listInvoices: return "/invoices"
         case let .getInvoice(id): return "/invoices/\(id)"
         case let .updateInvoice(id, _): return "/invoices/\(id)"
-        case let .sendInvoice(id): return "/invoices/\(id)/send"
+        case let .auditAdjustment(id, _): return "/invoices/\(id)/audit-adjustments"
+        case let .sendReviewedInvoice(id, _), let .sendInvoice(id): return "/invoices/\(id)/send"
         case let .deleteInvoice(id): return "/invoices/\(id)"
         case let .convertEstimateToInvoice(estimateId, _): return "/estimates/\(estimateId)/convert-to-invoice"
         case let .exportInvoicePDF(id): return "/invoices/\(id)/export"
@@ -312,7 +315,7 @@ extension APIEndpoint {
              .createEstimate, .generateAIEstimate, .createEstimateLineItem, .batchCreateEstimateLineItems,
              .createEstimateExport,
              .createProposal, .sendProposal,
-             .sendInvoice, .convertEstimateToInvoice,
+             .sendInvoice, .sendReviewedInvoice, .auditAdjustment, .convertEstimateToInvoice,
              .createPricingProfile, .createLaborRateRule,
              .createPurchaseAttempt, .syncTransaction, .restorePurchases,
              .checkUsage,
@@ -415,6 +418,7 @@ extension APIEndpoint {
              let .createProposal(body), let .updateProposal(_, body),
              let .sendProposal(_, body),
              let .updateInvoice(_, body), let .convertEstimateToInvoice(_, body),
+             let .auditAdjustment(_, body), let .sendReviewedInvoice(_, body),
              let .createPricingProfile(body), let .updatePricingProfile(_, body),
              let .createLaborRateRule(_, body), let .updateLaborRateRule(_, body),
              let .createPurchaseAttempt(body), let .syncTransaction(body),

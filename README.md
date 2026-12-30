@@ -122,6 +122,18 @@ Photo upload  ->  AI remodel preview  ->  Material & labor suggestions
   </tr>
 </table>
 
+### Final invoice review
+
+Open a draft from Invoices or after estimate conversion, then tap **Review & Send**. Verify the linked estimate or select another estimate from the same project for comparison. Selecting a different estimate leaves the invoice link unchanged. The review checks pretax line totals, including any markup already in the estimate.
+
+* Use **Add evidence** to record a receipt, labor charge, change order or scope item. Type the details or attach a photo, image or PDF up to 25 MB. Only a reduced image of the first page is saved. Check all suggested fields, especially the pretax subtotal. The camera and on-device text recognition are optional.
+* Confirm **Approved by the client** only for authorized work at the agreed price. A purchase or time entry by itself does not authorize billing. Editing the price or description clears the confirmation.
+* Review omissions, shortfalls, possible duplicates, pending changes and overlapping descriptions. On-device language models can suggest similar wording when available. Only unambiguous missing charges offer **Review charge**. Adding a line requires a second confirmation and applies the company's current default tax rate. Verify that rate is appropriate before adding. Existing lines keep their stored rates.
+* Use **Undo last addition** to reverse the last charge during the same review while the draft revision still matches. Review removals individually. Mark items as included, returned, pending approval or intentional without changing the draft. Reopen a decision to revisit it. The send confirmation warns about unresolved or incomplete comparisons. Locked invoices allow viewing and deleting private records.
+* Evidence and decisions are stored on the device per user, company and invoice, excluded from backups and limited to 24 MiB of attachments per invoice. Keep source documents separately. The API receives only the confirmed line description and price or removal ID, plus the action and invoice revision.
+
+Deploy the API before distributing the iOS build. Authenticated `POST /v1/invoices/:id/audit-adjustments` takes `expected_updated_at` (UTC ISO 8601 with milliseconds) plus either `action=add`, `name`, and a positive decimal `amount`, or `action=remove` and `line_item_id`. Reviewed sends use the same revision on `POST /v1/invoices/:id/send`. The server locks the invoice, verifies the company and unpaid draft state, and rejects stale changes. Refresh and inspect the result after any interrupted request. Never retry a charge blindly. No schema change is needed.
+
 ## Architecture
 
 ```

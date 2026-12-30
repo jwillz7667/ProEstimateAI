@@ -7,9 +7,9 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.lifestyle</string>
 	<key>NSCameraUsageDescription</key>
-	<string>ProEstimate AI uses your camera to photograph project sites for AI-powered remodel previews and material estimates.</string>
+	<string>ProEstimate AI uses your camera for project photos, remodel previews, material estimates and private receipt or change order scans.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>ProEstimate AI accesses your photo library to import project reference images and your company logo for branded estimates.</string>
+	<string>ProEstimate AI imports selected project images, your company logo and private invoice evidence such as receipts.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>ProEstimate AI saves generated remodel previews and exported PDFs to your photo library when you choose to share them.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

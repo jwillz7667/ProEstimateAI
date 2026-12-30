@@ -27,6 +27,10 @@ struct IOSRegressionTests {
         try paymentExpectationEncoding()
         try await paymentRecovery()
         try await pagination()
+        runReceiptParserTests()
+        runInvoiceAuditTests()
+        try await runAuditWorkflowTests()
+        print("PASS: receipt parsing, invoice comparisons, private storage, wire contract and review workflow.")
         print("PASS: \(checks) iOS regression checks (numeric validation, nullable edits, payment expectations, cursor metadata, multi-page lists).")
     }
 

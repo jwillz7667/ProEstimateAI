@@ -45,8 +45,17 @@ export async function updateHandler(req: Request, res: Response) {
   sendSuccess(res, toInvoiceDto(invoice));
 }
 
+export async function auditAdjustmentHandler(req: Request, res: Response) {
+  const invoice = await invoicesService.applyAuditAdjustment(
+    param(req.params.id), req.companyId!, req.body,
+  );
+  sendSuccess(res, toInvoiceDto(invoice));
+}
+
 export async function sendHandler(req: Request, res: Response) {
-  const invoice = await invoicesService.send(param(req.params.id), req.companyId!, req.userId!);
+  const invoice = await invoicesService.send(
+    param(req.params.id), req.companyId!, req.userId!, req.body.expected_updated_at,
+  );
   sendSuccess(res, toInvoiceDto(invoice));
 }
 

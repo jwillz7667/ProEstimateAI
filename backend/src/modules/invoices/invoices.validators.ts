@@ -41,7 +41,29 @@ export const updateInvoiceSchema = z.object({
     .optional(),
 });
 
-export const sendInvoiceSchema = z.object({}).strict();
+// The client must echo the revision it reviewed, including milliseconds.
+const invoiceRevision = z.string().datetime({ precision: 3 });
+export const sendInvoiceSchema = z
+  .object({ expected_updated_at: invoiceRevision.optional() })
+  .strict()
+  .default({});
+
+export const auditAdjustmentSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("add"),
+    expected_updated_at: invoiceRevision,
+    name: z.string().trim().min(1).max(500),
+    amount: z.number().finite().min(0.01).max(9999999999.99)
+      .refine((amount) => Number(amount.toFixed(2)) === amount,
+        "Use at most two decimal places"),
+  }).strict(),
+  z.object({
+    action: z.literal("remove"),
+    expected_updated_at: invoiceRevision,
+    line_item_id: z.string().trim().min(1).max(128),
+  }).strict(),
+]);
+export type AuditAdjustmentInput = z.infer<typeof auditAdjustmentSchema>;
 
 // Body for POST /v1/estimates/:id/convert-to-invoice. Every field is an
 // optional override; an empty body produces a faithful DRAFT invoice mirroring
