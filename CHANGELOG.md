@@ -6,6 +6,13 @@ Dates are in `YYYY-MM-DD` format.
 
 ---
 
+## [Unreleased]
+
+### Added
+- Review draft invoices against estimates, receipts, labor and change orders in English or Spanish. Inspect possible omissions, shortfalls, overlaps, duplicate charges and outstanding approvals before sending.
+- Capture private evidence on device with optional text recognition. Confirm each draft correction and refresh automatically after a change.
+- Guard invoice corrections and reviewed sends against concurrent edits and payments. Existing clients can continue sending without a revision.
+
 ## [1.0.8] - 2026-10-13
 
 ### Added

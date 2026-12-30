@@ -41,13 +41,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProEstimate AI uses your camera to photograph project sites for AI-powered remodel previews and material estimates."
+            "value" : "ProEstimate AI uses your camera for project photos, remodel previews, material estimates and private receipt or change order scans."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProEstimate AI usa tu cámara para fotografiar sitios de proyectos y crear previsualizaciones de remodelación y estimaciones de materiales con IA."
+            "value" : "ProEstimate AI usa la cámara para fotos de proyectos, vistas previas de remodelaciones, presupuestos de materiales y escaneos privados de recibos u órdenes de cambio."
           }
         }
       }
@@ -75,13 +75,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProEstimate AI accesses your photo library to import project reference images and your company logo for branded estimates."
+            "value" : "ProEstimate AI imports selected project images, your company logo and private invoice evidence such as receipts."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProEstimate AI accede a tu biblioteca de fotos para importar imágenes de referencia de proyectos y el logo de tu empresa para estimaciones con marca."
+            "value" : "ProEstimate AI importa imágenes de proyectos que elijas, el logotipo de tu empresa y justificantes privados de facturas, como recibos."
           }
         }
       }

@@ -4,12 +4,13 @@ import {
   getByIdHandler,
   createHandler,
   updateHandler,
+  auditAdjustmentHandler,
   sendHandler,
   deleteHandler,
   exportPDFHandler,
 } from './invoices.controller';
 import { validate } from '../../middleware/validate.middleware';
-import { createInvoiceSchema, updateInvoiceSchema } from './invoices.validators';
+import { auditAdjustmentSchema, createInvoiceSchema, sendInvoiceSchema, updateInvoiceSchema } from './invoices.validators';
 import invoiceLineItemNestedRoutes from '../invoice-line-items/invoice-line-items.nested.routes';
 
 const router = Router();
@@ -23,7 +24,8 @@ router.get('/:id', asyncHandler(getByIdHandler));
 router.get('/:id/export', asyncHandler(exportPDFHandler));
 router.post('/', validate(createInvoiceSchema), asyncHandler(createHandler));
 router.patch('/:id', validate(updateInvoiceSchema), asyncHandler(updateHandler));
-router.post('/:id/send', asyncHandler(sendHandler));
+router.post('/:id/audit-adjustments', validate(auditAdjustmentSchema), asyncHandler(auditAdjustmentHandler));
+router.post('/:id/send', validate(sendInvoiceSchema), asyncHandler(sendHandler));
 router.delete('/:id', asyncHandler(deleteHandler));
 
 // Nested line items: /v1/invoices/:invoiceId/line-items

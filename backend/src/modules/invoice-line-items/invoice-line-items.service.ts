@@ -29,8 +29,14 @@ export function computeInvoiceTotals(input: {
   return { totalAmount, amountDue };
 }
 
+// updatedAt is the draft revision. A second write within the same millisecond
+// must invalidate the first revision, even across workers with clock skew.
+export function nextInvoiceRevision(previous: Date) {
+  return new Date(Math.max(Date.now(), previous.getTime() + 1));
+}
+
 /** The parent row lock serializes edits so the header always matches its lines. */
-async function lockInvoice(
+export async function lockInvoice(
   tx: Prisma.TransactionClient,
   invoiceId: string,
   companyId: string,
@@ -53,10 +59,10 @@ export async function recalculateInvoiceTotals(
     tx.invoiceLineItem.findMany({ where: { invoiceId } }),
     tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } }),
   ]);
-  const subtotal = lineItems.reduce(
-    (sum, item) => sum + Number(item.lineTotal),
-    0,
-  );
+  const subtotal = Number(lineItems.reduce(
+    (sum, item) => sum.plus(item.lineTotal),
+    new Prisma.Decimal(0),
+  ));
   const taxAmount = Number(
     lineItems
       .reduce(
@@ -71,6 +77,9 @@ export async function recalculateInvoiceTotals(
     discountAmount: Number(invoice.discountAmount),
     amountPaid: Number(invoice.amountPaid),
   });
+  if (Math.max(subtotal, taxAmount, totalAmount) > 9999999999.99) {
+    throw new ValidationError("Invoice total is outside the supported range");
+  }
   if (Number(invoice.amountPaid) > totalAmount) {
     throw new ValidationError(
       "The invoice total cannot be reduced below its recorded payments",
@@ -90,6 +99,7 @@ export async function recalculateInvoiceTotals(
   return tx.invoice.update({
     where: { id: invoiceId },
     data: {
+      updatedAt: nextInvoiceRevision(invoice.updatedAt),
       subtotal,
       taxAmount,
       totalAmount,
@@ -124,7 +134,7 @@ export async function listByInvoice(invoiceId: string, companyId: string) {
   });
 }
 
-function lineMoney(quantity: number, unitCost: number) {
+export function lineMoney(quantity: number, unitCost: number) {
   const storedQuantity = new Prisma.Decimal(quantity).toDecimalPlaces(2);
   const storedUnitCost = new Prisma.Decimal(unitCost).toDecimalPlaces(2);
   const lineTotal = storedQuantity.times(storedUnitCost).toDecimalPlaces(2);
@@ -165,7 +175,7 @@ export async function update(
 ) {
   const parent = await verifyLineItemOwnership(lineItemId, companyId);
   return prisma.$transaction(async (tx) => {
-    await lockInvoice(tx, parent.invoiceId, companyId);
+    const invoice = await lockInvoice(tx, parent.invoiceId, companyId);
     const existing = await verifyLineItemOwnership(lineItemId, companyId, tx);
     const updateData: Prisma.InvoiceLineItemUpdateInput = {};
     if (data.name !== undefined) updateData.name = data.name;
@@ -184,7 +194,20 @@ export async function update(
       where: { id: lineItemId },
       data: updateData,
     });
-    if (financialChange) await recalculateInvoiceTotals(existing.invoiceId, tx);
+    if (financialChange) {
+      await recalculateInvoiceTotals(existing.invoiceId, tx);
+    } else if (
+      lineItem.name !== existing.name ||
+      lineItem.description !== existing.description ||
+      lineItem.unit !== existing.unit ||
+      lineItem.sortOrder !== existing.sortOrder
+    ) {
+      // A label-only change invalidates a review without touching agreed money.
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: { updatedAt: nextInvoiceRevision(invoice.updatedAt) },
+      });
+    }
     return lineItem;
   });
 }

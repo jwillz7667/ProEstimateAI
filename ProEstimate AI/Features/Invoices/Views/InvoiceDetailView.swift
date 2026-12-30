@@ -19,6 +19,9 @@ struct InvoiceDetailView: View {
     var isPresentedInSheet: Bool = false
 
     @State private var viewModel = InvoiceDetailViewModel()
+    @State private var auditInvoice: Invoice?
+    @Environment(AppState.self) private var appState: AppState
+    @Environment(\.locale) private var locale
     @State private var exportedPDF: ExportedPDF?
     @State private var showDeleteConfirmation = false
     @State private var showPaymentSheet = false
@@ -67,6 +70,17 @@ struct InvoiceDetailView: View {
                 await viewModel.load(id: invoiceId)
             }
         }
+        .sheet(item: $auditInvoice, onDismiss: {
+            Task { await viewModel.load(id: invoiceId) }
+        }) { draft in
+            if let id = appState.currentUser?.id {
+                InvoiceAuditView(invoice: draft, userID: id) { updated in
+                    viewModel.invoice = updated
+                    viewModel.lineItems = []
+                }
+                .id(id)
+            }
+        }
         .sheet(item: $exportedPDF) { pdf in
             ActivityViewRepresentable(activityItems: [pdf.url])
         }
@@ -80,7 +94,12 @@ struct InvoiceDetailView: View {
         ) {
             Button("Delete Permanently", role: .destructive) {
                 Task {
+                    let owner = appState.currentUser?.id
+                    let company = viewModel.invoice?.companyId
                     if await viewModel.delete() {
+                        if let owner, let company {
+                            try? AuditNotebookStore(userID: owner, companyID: company, invoiceID: invoiceId).erase()
+                        }
                         dismiss()
                     }
                 }
@@ -122,6 +141,31 @@ struct InvoiceDetailView: View {
                 }
                 amountCard(invoice)
                 totalsBreakdown(invoice)
+
+                if appState.currentUser != nil {
+                    Button {
+                        auditInvoice = invoice
+                    } label: {
+                        HStack(spacing: SpacingTokens.sm) {
+                            Image(systemName: "doc.text.magnifyingglass")
+                                .font(TypographyTokens.title2).foregroundStyle(ColorTokens.primaryOrange)
+                            VStack(alignment: .leading, spacing: SpacingTokens.xxs) {
+                                if invoice.isEditable {
+                                    Text("Review Invoice").font(TypographyTokens.headline)
+                                    Text("Check receipts, labor and approved changes before sending.")
+                                        .font(TypographyTokens.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("View review records").font(TypographyTokens.headline)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(SpacingTokens.md).glassCard()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isLoading || viewModel.isPerformingAction || viewModel.isExporting)
+                }
 
                 if !viewModel.lineItems.isEmpty {
                     lineItemsSection
@@ -346,12 +390,12 @@ struct InvoiceDetailView: View {
         VStack(spacing: SpacingTokens.sm) {
             if invoice.status == .draft {
                 PrimaryCTAButton(
-                    title: "Send Invoice",
+                    title: String(localized: "Review & Send", locale: locale),
                     icon: "paperplane.fill",
                     isLoading: viewModel.isPerformingAction,
-                    isDisabled: viewModel.isPerformingAction || viewModel.isExporting
+                    isDisabled: viewModel.isPerformingAction || viewModel.isExporting || viewModel.isLoading || appState.currentUser == nil
                 ) {
-                    Task { await viewModel.markAsSent() }
+                    auditInvoice = invoice
                 }
             }
 
@@ -499,6 +543,6 @@ struct InvoiceDetailView: View {
 
 #Preview {
     NavigationStack {
-        InvoiceDetailView(invoiceId: "inv-001")
+        InvoiceDetailView(invoiceId: "inv-001").environment(AppState())
     }
 }

@@ -12,12 +12,19 @@ import {
   buildCursorWhere,
 } from "../../lib/pagination";
 import {
+  AuditAdjustmentInput,
   CreateInvoiceInput,
   UpdateInvoiceInput,
   ConvertEstimateToInvoiceInput,
 } from "./invoices.validators";
-import { computeInvoiceTotals } from "../invoice-line-items/invoice-line-items.service";
-import { InvoiceStatus, Prisma } from "@prisma/client";
+import {
+  computeInvoiceTotals,
+  lineMoney,
+  lockInvoice,
+  nextInvoiceRevision,
+  recalculateInvoiceTotals,
+} from "../invoice-line-items/invoice-line-items.service";
+import { Invoice, InvoiceStatus, Prisma } from "@prisma/client";
 
 /**
  * Paywall decision for INVOICE_LOCKED placement.
@@ -469,7 +476,59 @@ export async function update(
       updateData.paidAt = existing.paidAt ?? new Date();
     else if (data.status !== undefined || financialChange)
       updateData.paidAt = null;
+    if (Object.keys(updateData).length > 0)
+      updateData.updatedAt = nextInvoiceRevision(existing.updatedAt);
     return tx.invoice.update({ where: { id }, data: updateData });
+  });
+}
+
+// Call only after obtaining the invoice row lock. An adjustment, even if it
+// leaves the total unchanged, consumes this revision exactly once.
+function assertReviewedDraft(invoice: Invoice, expectedUpdatedAt: string) {
+  if (
+    invoice.status !== "DRAFT" ||
+    !invoice.amountPaid.isZero() ||
+    invoice.updatedAt.toISOString() !== expectedUpdatedAt
+  ) {
+    throw new ConflictError(
+      "The invoice changed or is no longer an unpaid draft. Refresh it and review again.",
+    );
+  }
+}
+
+export async function applyAuditAdjustment(
+  invoiceId: string,
+  companyId: string,
+  data: AuditAdjustmentInput,
+) {
+  return prisma.$transaction(async (tx) => {
+    const invoice = await lockInvoice(tx, invoiceId, companyId);
+    assertReviewedDraft(invoice, data.expected_updated_at);
+
+    if (data.action === "add") {
+      const last = await tx.invoiceLineItem.aggregate({
+        where: { invoiceId },
+        _max: { sortOrder: true },
+      });
+      await tx.invoiceLineItem.create({
+        data: {
+          invoiceId,
+          name: data.name,
+          unit: "each",
+          ...lineMoney(1, data.amount),
+          taxRate: Number(invoice.company.defaultTaxRate ?? 0) / 100,
+          sortOrder: Math.min(2147483647, (last._max.sortOrder ?? -1) + 1),
+        },
+      });
+    } else {
+      // Even a line from another invoice of the same company must not match.
+      const removed = await tx.invoiceLineItem.deleteMany({
+        where: { id: data.line_item_id, invoiceId },
+      });
+      if (!removed.count)
+        throw new NotFoundError("InvoiceLineItem", data.line_item_id);
+    }
+    return recalculateInvoiceTotals(invoiceId, tx);
   });
 }
 
@@ -477,6 +536,7 @@ export async function send(
   invoiceId: string,
   companyId: string,
   userId: string,
+  expectedUpdatedAt?: string,
 ) {
   const updated = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<
@@ -486,6 +546,8 @@ export async function send(
     const invoice = await tx.invoice.findUniqueOrThrow({
       where: { id: invoiceId },
     });
+    if (expectedUpdatedAt !== undefined)
+      assertReviewedDraft(invoice, expectedUpdatedAt);
     if (invoice.status === "PAID" || invoice.status === "VOID")
       throw new ValidationError("Paid or void invoices cannot be sent");
     const result = await tx.invoice.update({
@@ -493,6 +555,7 @@ export async function send(
       data: {
         status: invoice.status === "PARTIALLY_PAID" ? "PARTIALLY_PAID" : "SENT",
         sentAt: new Date(),
+        updatedAt: nextInvoiceRevision(invoice.updatedAt),
       },
     });
     await tx.activityLogEntry.create({

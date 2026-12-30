@@ -19,6 +19,18 @@ xcrun swiftc -swift-version 5 -parse-as-library \
   "$repo_root/ProEstimate AI/Core/Models/Commerce/PaywallDecision.swift" \
   "$repo_root/ProEstimate AI/Core/Networking/APIError.swift" \
   "$repo_root/ProEstimate AI/Core/Networking/APIResponseEnvelope.swift" \
+  "$repo_root/ProEstimate AI/Core/Models/Estimate.swift" \
+  "$repo_root/ProEstimate AI/Core/Models/EstimateLineItem.swift" \
+  "$repo_root/ProEstimate AI/Core/Networking/APIEndpoint.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/AuditRequest.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/AuditEvidence.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/AuditReceiptParser.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/AuditLanguageCheck.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/InvoiceAuditEngine.swift" \
+  "$repo_root/ProEstimate AI/Features/Invoices/Audit/InvoiceAuditViewModel.swift" \
+  "$repo_root/scripts/tests/AuditWorkflowTests.swift" \
+  "$repo_root/scripts/tests/InvoiceAuditTests.swift" \
+  "$repo_root/scripts/tests/AuditReceiptParserTests.swift" \
   "$repo_root/scripts/tests/IOSDisplayTestSupport.swift" \
   "$repo_root/scripts/tests/IOSRegressionTests.swift" \
   -o "$build_dir/ios-regressions"
